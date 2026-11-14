@@ -41,7 +41,8 @@ export const useNavigate = () => {
 
 export const useLocation = () => {
   const { path } = useContext(RouterContext);
-  return { pathname: path };
+  const [pathname, search] = (path || '').split('?');
+  return { pathname: pathname || '/', search: search ? `?${search}` : '' };
 };
 
 export const Link = ({ to, children, className = '', ...props }) => {
@@ -62,20 +63,59 @@ export const Link = ({ to, children, className = '', ...props }) => {
   );
 };
 
+const ParamsContext = createContext({});
+
+export const useParams = () => useContext(ParamsContext);
+
+function matchRoute(routePath, currentPath) {
+  if (!routePath) return { matched: false, params: {} };
+  if (routePath === '*') return { matched: true, params: {} };
+
+  const cleanCurrentPath = (currentPath || '').split('?')[0].replace(/\/+$/, '') || '/';
+  const cleanRoutePath = routePath.split('?')[0].replace(/\/+$/, '') || '/';
+
+  if (cleanRoutePath === cleanCurrentPath) return { matched: true, params: {} };
+  if (!cleanRoutePath.includes(':')) return { matched: false, params: {} };
+
+  const routeParts = cleanRoutePath.split('/').filter(Boolean);
+  const currentParts = cleanCurrentPath.split('/').filter(Boolean);
+  if (routeParts.length !== currentParts.length) return { matched: false, params: {} };
+
+  const params = {};
+  for (let i = 0; i < routeParts.length; i++) {
+    if (routeParts[i].startsWith(':')) {
+      params[routeParts[i].slice(1)] = decodeURIComponent(currentParts[i]);
+    } else if (routeParts[i] !== currentParts[i]) {
+      return { matched: false, params: {} };
+    }
+  }
+  return { matched: true, params };
+}
+
 export const Routes = ({ children }) => {
   const { path } = useContext(RouterContext);
 
   let matchedChild = null;
+  let matchedParams = {};
+
   React.Children.forEach(children, (child) => {
     if (!matchedChild && React.isValidElement(child)) {
       const routePath = child.props.path;
-      if (routePath === '*' || routePath === path) {
+      const result = matchRoute(routePath, path);
+      if (result.matched) {
         matchedChild = child;
+        matchedParams = result.params;
       }
     }
   });
 
-  return matchedChild;
+  if (!matchedChild) return null;
+
+  return (
+    <ParamsContext.Provider value={matchedParams}>
+      {matchedChild}
+    </ParamsContext.Provider>
+  );
 };
 
 export const Route = ({ element }) => {

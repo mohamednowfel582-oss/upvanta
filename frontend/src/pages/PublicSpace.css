@@ -1,0 +1,1102 @@
+/* ===================================================
+   VYLO Public Space - Social Networking Stylesheet
+   Modern Dark Theme Design System
+=================================================== */
+
+.public-space-container {
+  max-width: 1380px;
+  margin: 0 auto;
+  padding: 20px 24px 60px;
+  width: 100%;
+}
+
+/* 3-Column Grid Layout */
+.public-space-layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 330px;
+  gap: 24px;
+  align-items: start;
+}
+
+/* ---------------------------------------------------
+   1. Left Sidebar Navigation
+--------------------------------------------------- */
+.ps-sidebar {
+  position: sticky;
+  top: 80px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ps-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  font-size: 0.94rem;
+  transition: all 0.15s ease-in-out;
+  border: none;
+  background: transparent;
+  width: 100%;
+  text-align: left;
+}
+
+.ps-nav-item:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.ps-nav-item.active {
+  background: var(--brand-red-light);
+  color: var(--brand-red);
+  font-weight: 600;
+}
+
+.ps-nav-badge {
+  margin-left: auto;
+  background: var(--brand-red);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 10px;
+}
+
+.ps-nav-divider {
+  height: 1px;
+  background: var(--border-color);
+  margin: 8px 6px;
+}
+
+/* ---------------------------------------------------
+   2. Feed Column & Post Composer
+--------------------------------------------------- */
+.ps-feed-column {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+/* Feed Header */
+.ps-feed-header {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 8px;
+  display: flex;
+  gap: 8px;
+}
+
+.ps-tab-btn {
+  flex: 1;
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-weight: 600;
+  font-size: 0.92rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: all 0.15s ease;
+}
+
+.ps-tab-btn:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.ps-tab-btn.active {
+  background: var(--brand-red);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(255, 0, 51, 0.3);
+}
+
+/* Post Composer Card */
+.ps-composer-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+}
+
+.ps-composer-top {
+  display: flex;
+  gap: 12px;
+}
+
+.ps-avatar-circle {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #ff0033, #b80024);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 1.1rem;
+  flex-shrink: 0;
+  border: 2px solid var(--border-color);
+}
+
+.ps-avatar-circle.small {
+  width: 34px;
+  height: 34px;
+  font-size: 0.85rem;
+}
+
+.ps-composer-textarea {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font-size: 1rem;
+  line-height: 1.5;
+  resize: vertical;
+  min-height: 80px;
+  font-family: inherit;
+}
+
+.ps-composer-textarea::placeholder {
+  color: var(--text-muted);
+}
+
+/* Tag Hints Strip */
+.ps-tag-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.ps-tag-pill {
+  background: var(--bg-elevated);
+  color: #38bdf8;
+  font-size: 0.8rem;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-weight: 500;
+}
+
+.ps-mention-pill {
+  background: var(--bg-elevated);
+  color: #a78bfa;
+  font-size: 0.8rem;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-weight: 500;
+}
+
+/* Previews Strip */
+.ps-media-previews {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.ps-preview-item {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  background: #000000;
+  aspect-ratio: 1;
+}
+
+.ps-preview-item img,
+.ps-preview-item video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ps-preview-remove-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: rgba(0, 0, 0, 0.75);
+  border: none;
+  color: #ffffff;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.ps-preview-remove-btn:hover {
+  background: var(--brand-red);
+}
+
+/* Composer Controls Bar */
+.ps-composer-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--border-color);
+  padding-top: 14px;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ps-composer-attachments {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ps-attach-btn {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  padding: 7px 12px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  transition: all 0.15s ease;
+}
+
+.ps-attach-btn:hover {
+  color: var(--text-primary);
+  border-color: #555555;
+  background: #333333;
+}
+
+.ps-privacy-select {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+}
+
+.ps-publish-btn {
+  background: var(--brand-red);
+  color: #ffffff;
+  border: none;
+  padding: 8px 20px;
+  border-radius: 20px;
+  font-weight: 600;
+  font-size: 0.92rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ps-publish-btn:hover:not(:disabled) {
+  background: var(--brand-red-hover);
+  box-shadow: 0 4px 14px rgba(255, 0, 51, 0.4);
+}
+
+.ps-publish-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Quota Indicator Bar */
+.ps-quota-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg-elevated);
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  border-left: 3px solid var(--brand-red);
+}
+
+.ps-quota-zero-warning {
+  background: rgba(239, 68, 68, 0.15);
+  border: 1px solid #ef4444;
+  color: #fca5a5;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---------------------------------------------------
+   3. Post Card & Feed Items
+--------------------------------------------------- */
+.ps-post-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  transition: border-color 0.15s ease;
+}
+
+.ps-post-card:hover {
+  border-color: #4a4a4a;
+}
+
+.ps-post-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.ps-post-author-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ps-author-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ps-author-name {
+  font-weight: 600;
+  font-size: 0.98rem;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.ps-author-name:hover {
+  color: var(--brand-red);
+}
+
+.ps-author-channel {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.ps-post-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.ps-privacy-badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg-elevated);
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.ps-edited-badge {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.7rem;
+}
+
+/* Post Actions Menu Button */
+.ps-post-menu-wrap {
+  position: relative;
+}
+
+.ps-icon-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  padding: 6px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ps-icon-btn:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.ps-menu-dropdown {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  z-index: 40;
+  width: 190px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.ps-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-size: 0.86rem;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.ps-menu-item:hover {
+  background: #333333;
+}
+
+.ps-menu-item.danger {
+  color: #ef4444;
+}
+
+.ps-menu-item.danger:hover {
+  background: rgba(239, 68, 68, 0.15);
+}
+
+/* Post Content Body */
+.ps-post-content {
+  color: var(--text-primary);
+  font-size: 0.98rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ps-clickable-hashtag {
+  color: #38bdf8;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.ps-clickable-hashtag:hover {
+  text-decoration: underline;
+}
+
+.ps-clickable-mention {
+  color: #a78bfa;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ps-clickable-mention:hover {
+  text-decoration: underline;
+}
+
+/* Post Media Gallery */
+.ps-post-media-gallery {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  background: #000000;
+}
+
+.ps-media-grid-1 img {
+  width: 100%;
+  max-height: 520px;
+  object-fit: contain;
+  display: block;
+}
+
+.ps-media-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.ps-media-grid-2 img {
+  width: 100%;
+  aspect-ratio: 4/3;
+  object-fit: cover;
+}
+
+.ps-media-grid-3,
+.ps-media-grid-4 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.ps-media-grid-3 img,
+.ps-media-grid-4 img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+
+.ps-media-video video {
+  width: 100%;
+  max-height: 500px;
+  display: block;
+  background: #000000;
+}
+
+/* Shared Repost Quote Box */
+.ps-shared-quote-box {
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--bg-card);
+  margin-top: 8px;
+}
+
+/* Post Engagement Action Bar */
+.ps-post-engagement-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--border-color);
+  padding-top: 12px;
+  margin-top: 4px;
+}
+
+.ps-engagement-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ps-action-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 20px;
+  transition: all 0.15s ease;
+}
+
+.ps-action-btn:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.ps-action-btn.liked {
+  color: #ff0033;
+}
+
+.ps-action-btn.saved {
+  color: #f59e0b;
+}
+
+.ps-views-stat {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  padding: 6px;
+}
+
+/* ---------------------------------------------------
+   4. Comments Section & Threaded Replies
+--------------------------------------------------- */
+.ps-comments-section {
+  border-top: 1px solid var(--border-color);
+  padding-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ps-comment-input-box {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.ps-comment-input {
+  flex: 1;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  padding: 10px 14px;
+  border-radius: 20px;
+  font-size: 0.88rem;
+  outline: none;
+  font-family: inherit;
+}
+
+.ps-comment-input:focus {
+  border-color: var(--brand-red);
+}
+
+.ps-comment-send-btn {
+  background: var(--brand-red);
+  border: none;
+  color: #ffffff;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+}
+
+.ps-comment-send-btn:hover:not(:disabled) {
+  background: var(--brand-red-hover);
+}
+
+.ps-comment-send-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ps-comments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ps-comment-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.ps-comment-bubble {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 10px 14px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ps-comment-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ps-comment-author {
+  font-weight: 600;
+  font-size: 0.86rem;
+  color: var(--text-primary);
+}
+
+.ps-comment-time {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.ps-comment-body {
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+}
+
+.ps-comment-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 4px;
+  font-size: 0.76rem;
+}
+
+.ps-reply-btn,
+.ps-del-comment-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0;
+}
+
+.ps-reply-btn:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
+.ps-del-comment-btn:hover {
+  color: #ef4444;
+}
+
+/* Threaded replies indent */
+.ps-threaded-reply {
+  margin-left: 36px;
+  border-left: 2px solid var(--border-color);
+  padding-left: 10px;
+}
+
+/* ---------------------------------------------------
+   5. Right Column Widgets
+--------------------------------------------------- */
+.ps-widgets-column {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  position: sticky;
+  top: 80px;
+}
+
+.ps-widget-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ps-widget-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ps-trending-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ps-trending-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.ps-trending-item:hover {
+  background: var(--bg-elevated);
+}
+
+.ps-trending-tag {
+  color: #38bdf8;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.ps-trending-count {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  padding: 2px 7px;
+  border-radius: 10px;
+}
+
+/* Friend Request Item */
+.ps-req-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-color);
+  gap: 8px;
+}
+
+.ps-req-item:last-child {
+  border-bottom: none;
+}
+
+.ps-req-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ps-req-name {
+  font-weight: 600;
+  font-size: 0.86rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ps-req-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ps-btn-accept {
+  background: var(--success-green);
+  border: none;
+  color: #ffffff;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ps-btn-decline {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.ps-btn-decline:hover {
+  color: #ef4444;
+  border-color: #ef4444;
+}
+
+/* ---------------------------------------------------
+   6. Modals (Edit, Share, Report, Profile)
+--------------------------------------------------- */
+.ps-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 16px;
+}
+
+.ps-modal-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  width: 100%;
+  max-width: 540px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: 90vh;
+}
+
+.ps-modal-header {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ps-modal-title {
+  font-weight: 600;
+  font-size: 1.05rem;
+  color: var(--text-primary);
+}
+
+.ps-modal-body {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+}
+
+.ps-modal-footer {
+  padding: 14px 20px;
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* ---------------------------------------------------
+   7. Notifications List View
+--------------------------------------------------- */
+.ps-notif-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ps-notif-item:hover {
+  background: var(--bg-elevated);
+}
+
+.ps-notif-item.unread {
+  border-left: 3px solid var(--brand-red);
+  background: rgba(255, 0, 51, 0.05);
+}
+
+.ps-notif-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ps-notif-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ps-notif-message {
+  font-size: 0.88rem;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.ps-notif-time {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+/* ---------------------------------------------------
+   8. Global Toasts
+--------------------------------------------------- */
+.ps-toast-container {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 150;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.ps-toast {
+  pointer-events: auto;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  padding: 12px 18px;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  font-size: 0.88rem;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  animation: slideIn 0.2s ease-out;
+  max-width: 380px;
+}
+
+.ps-toast.success {
+  border-color: var(--success-green);
+  background: #142a18;
+  color: #86efac;
+}
+
+.ps-toast.error {
+  border-color: #ef4444;
+  background: #2b1414;
+  color: #fca5a5;
+}
+
+.ps-toast.warning {
+  border-color: #f59e0b;
+  background: #2b2210;
+  color: #fde68a;
+}
+
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ---------------------------------------------------
+   9. Responsive Breakpoints
+--------------------------------------------------- */
+@media (max-width: 1100px) {
+  .public-space-layout {
+    grid-template-columns: 210px minmax(0, 1fr);
+  }
+  .ps-widgets-column {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .public-space-container {
+    padding: 12px 12px 60px;
+  }
+  .public-space-layout {
+    grid-template-columns: 1fr;
+  }
+  .ps-sidebar {
+    display: flex;
+    flex-direction: row;
+    overflow-x: auto;
+    position: static;
+    padding: 8px;
+    border-radius: 12px;
+  }
+  .ps-nav-item {
+    padding: 8px 12px;
+    white-space: nowrap;
+    font-size: 0.85rem;
+  }
+  .ps-nav-divider {
+    display: none;
+  }
+}

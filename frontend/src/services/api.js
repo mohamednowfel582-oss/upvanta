@@ -1,96 +1,255 @@
-const API_BASE_URL = '/api';
-
 /**
- * Helper to get the saved JWT token from localStorage
+ * API Service for VYLO
+ * Communicates with the backend server via fetch
  */
-export const getToken = () => localStorage.getItem('vylo_token');
 
-/**
- * Centralized fetch wrapper handling JWT authentication, JSON headers, and error normalization
- */
+const API_BASE = '/api';
+
+const getAuthHeaders = () => {
+  const token = localStorage.getItem('vylo_token');
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
 async function request(endpoint, options = {}) {
-  const token = getToken();
   const headers = {
     'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...getAuthHeaders(),
     ...options.headers
   };
 
-  try {
-    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-      ...options,
-      headers
-    });
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    ...options,
+    headers
+  });
 
-    const data = await response.json().catch(() => ({
-      success: false,
-      message: `Server returned ${response.status} ${response.statusText}`
-    }));
+  const data = await response.json().catch(() => ({}));
 
-    if (!response.ok) {
-      const error = new Error(data.message || `Request failed with status ${response.status}`);
-      error.status = response.status;
-      error.data = data;
-      throw error;
-    }
-
-    return data;
-  } catch (err) {
-    if (err.name === 'TypeError' && err.message.includes('fetch')) {
-      const networkError = new Error('Unable to connect to VYLO server. Please ensure the backend server is running on port 5000.');
-      networkError.status = 0;
-      throw networkError;
-    }
-    throw err;
+  if (!response.ok) {
+    const error = new Error(data.message || 'Something went wrong');
+    error.status = response.status;
+    error.code = data.code;
+    error.data = data;
+    throw error;
   }
+
+  return data;
 }
 
 export const authAPI = {
-  // Authentication
-  login: (identifier, password) =>
+  login: (credentials) =>
     request('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ identifier, password })
+      body: JSON.stringify(credentials)
     }),
 
-  register: ({ name, email, mobile, password }) =>
+  register: (userData) =>
     request('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ name, email, mobile, password })
+      body: JSON.stringify(userData)
     }),
 
-  getMe: () =>
-    request('/auth/me', {
-      method: 'GET'
-    }),
+  getProfile: () => request('/auth/me'),
 
-  changePassword: (currentPassword, newPassword) =>
-    request('/auth/change-password', {
-      method: 'POST',
-      body: JSON.stringify({ currentPassword, newPassword })
-    }),
-
-  // Module 2: Forgot Password & OTP
-  requestPasswordResetOTP: (identifier, resetMethod) =>
+  // Module 2 Forgot Password APIs
+  forgotPasswordRequest: ({ identifier, channel }) =>
     request('/auth/forgot-password/request', {
       method: 'POST',
-      body: JSON.stringify({ identifier, resetMethod })
+      body: JSON.stringify({ identifier, channel })
     }),
 
-  verifyOTPAndResetPassword: (identifier, otp) =>
+  verifyOTP: ({ identifier, otp }) =>
     request('/auth/forgot-password/verify', {
       method: 'POST',
       body: JSON.stringify({ identifier, otp })
     }),
 
-  getPasswordResetHistory: () =>
-    request('/auth/forgot-password/history', {
-      method: 'GET'
+  changePassword: ({ currentPassword, newPassword, confirmPassword }) =>
+    request('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword, confirmPassword })
     }),
 
-  // Development delivery preview helper (available only in non-production)
-  getDevInbox: () =>
-    request('/auth/dev-inbox', {
+  getResetHistory: () =>
+    request('/auth/forgot-password/history', {
       method: 'GET'
     }).catch(() => ({ success: false, items: [] }))
+};
+
+export const publicSpaceAPI = {
+  // Quota
+  getPostingQuota: () => request('/public-space/quota'),
+
+  // Posts
+  createPost: (data) =>
+    request('/public-space/posts', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+
+  getPostById: (id) => request(`/public-space/posts/${id}`),
+
+  editPost: (id, data) =>
+    request(`/public-space/posts/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+
+  deletePost: (id) =>
+    request(`/public-space/posts/${id}`, {
+      method: 'DELETE'
+    }),
+
+  toggleSavePost: (id) =>
+    request(`/public-space/posts/${id}/save`, {
+      method: 'POST'
+    }),
+
+  getUserPosts: (userId, page = 1, limit = 10) =>
+    request(`/public-space/users/${userId}/posts?page=${page}&limit=${limit}`),
+
+  // Feeds
+  getForYouFeed: (opts = {}) => {
+    const page = typeof opts === 'object' ? opts.page || 1 : opts || 1;
+    const limit = typeof opts === 'object' ? opts.limit || 10 : arguments[1] || 10;
+    return request(`/public-space/feed/for-you?page=${page}&limit=${limit}`);
+  },
+
+  getFriendsFollowingFeed: (opts = {}) => {
+    const page = typeof opts === 'object' ? opts.page || 1 : opts || 1;
+    const limit = typeof opts === 'object' ? opts.limit || 10 : arguments[1] || 10;
+    return request(`/public-space/feed/friends-following?page=${page}&limit=${limit}`);
+  },
+
+  getFeed: (opts) => publicSpaceAPI.getFriendsFollowingFeed(opts),
+
+  getSavedPostsFeed: (opts = {}) => {
+    const page = typeof opts === 'object' ? opts.page || 1 : opts || 1;
+    const limit = typeof opts === 'object' ? opts.limit || 10 : arguments[1] || 10;
+    return request(`/public-space/feed/saved?page=${page}&limit=${limit}`);
+  },
+
+  getBookmarks: (opts) => publicSpaceAPI.getSavedPostsFeed(opts),
+
+  // Interactions (Likes, Comments, Shares)
+  toggleLikePost: (id) =>
+    request(`/public-space/posts/${id}/like`, {
+      method: 'POST'
+    }),
+
+  getComments: (postId) => request(`/public-space/posts/${postId}/comments`),
+
+  addComment: (postId, data) =>
+    request(`/public-space/posts/${postId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+
+  deleteComment: (commentId) =>
+    request(`/public-space/comments/${commentId}`, {
+      method: 'DELETE'
+    }),
+
+  sharePost: (id, data) =>
+    request(`/public-space/posts/${id}/share`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+
+  // Friendship Operations
+  sendFriendRequest: (recipientId) =>
+    request(`/public-space/friends/request/${recipientId}`, {
+      method: 'POST'
+    }),
+
+  acceptFriendRequest: (requestId) =>
+    request(`/public-space/friends/accept/${requestId}`, {
+      method: 'POST'
+    }),
+
+  rejectFriendRequest: (requestId) =>
+    request(`/public-space/friends/reject/${requestId}`, {
+      method: 'POST'
+    }),
+
+  respondFriendRequest: (requestId, action) =>
+    action === 'ACCEPT'
+      ? publicSpaceAPI.acceptFriendRequest(requestId)
+      : publicSpaceAPI.rejectFriendRequest(requestId),
+
+  cancelFriendRequest: (requestId) =>
+    request(`/public-space/friends/cancel/${requestId}`, {
+      method: 'POST'
+    }),
+
+  removeFriend: (friendId) =>
+    request(`/public-space/friends/${friendId}`, {
+      method: 'DELETE'
+    }),
+
+  blockUser: (targetUserId) =>
+    request(`/public-space/friends/block/${targetUserId}`, {
+      method: 'POST'
+    }),
+
+  unblockUser: (targetUserId) =>
+    request(`/public-space/friends/unblock/${targetUserId}`, {
+      method: 'POST'
+    }),
+
+  getFriendsList: () => request('/public-space/friends'),
+  getFriends: () => publicSpaceAPI.getFriendsList(),
+
+  getFriendRequests: () => request('/public-space/friends/requests'),
+  getPendingFriendRequests: () => publicSpaceAPI.getFriendRequests(),
+
+  getSentFriendRequests: () => Promise.resolve({ success: true, count: 0, requests: [] }),
+  getBlockedUsers: () => Promise.resolve({ success: true, count: 0, blockedUsers: [] }),
+
+  // Follow Operations
+  toggleFollow: (userId) =>
+    request(`/public-space/follow/${userId}`, {
+      method: 'POST'
+    }),
+  followUser: (userId) => publicSpaceAPI.toggleFollow(userId),
+  unfollowUser: (userId) => publicSpaceAPI.toggleFollow(userId),
+
+  getFollowers: (userId) => request(`/public-space/followers/${userId}`),
+  getFollowing: (userId) => request(`/public-space/following/${userId}`),
+
+  // Notifications
+  getNotifications: (opts = {}) => {
+    const page = typeof opts === 'object' ? opts.page || 1 : opts || 1;
+    const limit = typeof opts === 'object' ? opts.limit || 20 : arguments[1] || 20;
+    return request(`/public-space/notifications?page=${page}&limit=${limit}`);
+  },
+
+  markNotificationAsRead: (id) =>
+    request(`/public-space/notifications/${id}/read`, {
+      method: 'PUT'
+    }),
+  markNotificationRead: (id) => publicSpaceAPI.markNotificationAsRead(id),
+
+  markAllNotificationsAsRead: () =>
+    request('/public-space/notifications/read-all', {
+      method: 'PUT'
+    }),
+  markAllNotificationsRead: () => publicSpaceAPI.markAllNotificationsAsRead(),
+
+  getUnreadNotificationCount: () => request('/public-space/notifications/unread-count'),
+
+  // Discovery & Moderation
+  getTrendingHashtags: (limit = 10) => request('/public-space/hashtags/trending'),
+
+  getPostsByHashtag: (tag, opts = {}) => {
+    const page = typeof opts === 'object' ? opts.page || 1 : opts || 1;
+    const limit = typeof opts === 'object' ? opts.limit || 10 : arguments[1] || 10;
+    return request(`/public-space/hashtags/${encodeURIComponent(tag)}?page=${page}&limit=${limit}`);
+  },
+  getHashtagFeed: (tag, opts) => publicSpaceAPI.getPostsByHashtag(tag, opts),
+
+  reportPost: (id, data) =>
+    request(`/public-space/posts/${id}/report`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    })
 };

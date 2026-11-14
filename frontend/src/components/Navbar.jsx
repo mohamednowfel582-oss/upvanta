@@ -1,5 +1,14 @@
 import React from 'react';
-import { Play, Search, ShieldCheck, AlertTriangle, User as UserIcon, LogOut, KeyRound } from 'lucide-react';
+import {
+  Play,
+  Search,
+  ShieldCheck,
+  AlertTriangle,
+  User as UserIcon,
+  LogOut,
+  KeyRound,
+  Radio
+} from 'lucide-react';
 import { Link, useNavigate } from '../Router';
 import { useAuth } from '../context/AuthContext';
 
@@ -33,6 +42,22 @@ export const Navbar = () => {
 
       {/* Actions */}
       <div className="navbar-actions">
+        {/* Public Space Link */}
+        <Link
+          to="/public-space"
+          className="btn-outline"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            borderColor: 'rgba(255, 0, 51, 0.4)'
+          }}
+          title="VYLO Public Space"
+        >
+          <Radio size={16} color="var(--brand-red)" />
+          <span>Public Space</span>
+        </Link>
+
         {mustChangePassword && (
           <Link
             to="/change-password"

@@ -8,6 +8,7 @@ import { Register } from './pages/Register';
 import { ForgotPassword } from './pages/ForgotPassword';
 import { ChangePassword } from './pages/ChangePassword';
 import { AccountSecurity } from './pages/AccountSecurity';
+import { PublicSpace } from './pages/PublicSpace';
 
 export function App() {
   return (
@@ -18,6 +19,9 @@ export function App() {
           <main className="main-content">
             <Routes>
               <Route path="/" element={<Home />} />
+              <Route path="/public-space" element={<PublicSpace />} />
+              <Route path="/public-space/hashtag/:tag" element={<PublicSpace />} />
+              <Route path="/public-space/profile/:userId" element={<PublicSpace />} />
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
               <Route path="/forgot-password" element={<ForgotPassword />} />
