@@ -217,6 +217,10 @@ function setupMockMongoose() {
     return { acknowledged: true };
   };
 
+  User.countDocuments = async function () {
+    return db.users.length;
+  };
+
   // Override PasswordResetOTP methods
   PasswordResetOTP.create = async function (doc) {
     const record = {
@@ -632,13 +636,15 @@ function setupMockMongoose() {
 
   Post.findById = function (id) {
     const exec = async () => {
-      return db.posts.find((item) => item._id.toString() === id.toString()) || null;
+      if (!id) return null;
+      return db.posts.find((item) => item._id && item._id.toString() === id.toString()) || null;
     };
     return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
   };
 
   Post.findByIdAndUpdate = async function (id, update) {
-    const record = db.posts.find((item) => item._id.toString() === id.toString());
+    if (!id) return null;
+    const record = db.posts.find((item) => item._id && item._id.toString() === id.toString());
     if (record) {
       if (update.content) record.content = update.content;
       if (update.isEdited !== undefined) record.isEdited = update.isEdited;
@@ -946,7 +952,8 @@ function setupMockMongoose() {
 
   PostComment.findById = function (id) {
     const exec = async () => {
-      return db.comments.find((item) => item._id.toString() === id.toString()) || null;
+      if (!id) return null;
+      return db.comments.find((item) => item._id && item._id.toString() === id.toString()) || null;
     };
     return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
   };

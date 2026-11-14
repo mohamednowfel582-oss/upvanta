@@ -37,7 +37,8 @@ exports.getTrendingHashtags = async (req, res) => {
     return res.status(200).json({
       success: true,
       count: trending.length,
-      trending
+      trending,
+      tags: trending
     });
   } catch (error) {
     console.error('Error fetching trending hashtags:', error);
