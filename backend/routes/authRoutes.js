@@ -22,4 +22,16 @@ router.post('/forgot-password/request', forgotPasswordLimiter, requestPasswordRe
 router.post('/forgot-password/verify', verifyOTPLimiter, verifyOTPAndResetPassword);
 router.get('/forgot-password/history', protect, getPasswordResetHistory);
 
+// Dev Mode Delivery Helper (for local frontend verification)
+const { getTestDeliveryInbox } = require('../services/deliveryService');
+if (process.env.NODE_ENV !== 'production') {
+  router.get('/dev-inbox', (req, res) => {
+    res.json({
+      success: true,
+      count: getTestDeliveryInbox().length,
+      items: getTestDeliveryInbox().slice(-10)
+    });
+  });
+}
+
 module.exports = router;

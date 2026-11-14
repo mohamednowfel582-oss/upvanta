@@ -24,11 +24,7 @@ async function sendOTP({ destination, resetMethod, otp }) {
   testDeliveryInbox.push(deliveryRecord);
 
   if (process.env.NODE_ENV !== 'test') {
-    if (resetMethod === 'EMAIL') {
-      console.log(`[DELIVERY SERVICE] Secure OTP dispatched to Email: ${maskDestination(destination)}`);
-    } else {
-      console.log(`[DELIVERY SERVICE] Secure OTP dispatched to Mobile SMS: ${maskDestination(destination)}`);
-    }
+    console.log(`[DELIVERY SERVICE] [DEV] Secure OTP dispatched to ${resetMethod} (${maskDestination(destination)}): ${otp}`);
   }
 
   return { success: true };
@@ -50,9 +46,9 @@ async function sendTemporaryPassword({ destination, resetMethod, tempPassword })
 
   if (process.env.NODE_ENV !== 'test') {
     console.log(
-      `[DELIVERY SERVICE] Temporary password dispatched to verified ${resetMethod}: ${maskDestination(
+      `[DELIVERY SERVICE] [DEV] Temporary password dispatched to verified ${resetMethod} (${maskDestination(
         destination
-      )}`
+      )}): ${tempPassword}`
     );
   }
 

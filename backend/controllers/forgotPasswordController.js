@@ -74,6 +74,21 @@ exports.requestPasswordResetOTP = async (req, res) => {
       });
     }
 
+    // REQUIREMENT 5: Resend cooldown check
+    const activeCooldown = await PasswordResetOTP.findOne({
+      userId: user._id,
+      isUsed: false,
+      resendCooldownUntil: { $gt: new Date() }
+    });
+
+    if (activeCooldown) {
+      const secondsLeft = Math.ceil((activeCooldown.resendCooldownUntil - Date.now()) / 1000);
+      return res.status(429).json({
+        success: false,
+        message: `Please wait ${secondsLeft} second(s) before requesting a new OTP.`
+      });
+    }
+
     // REQUIREMENT 7 & 8: Enforce one password reset request per 24 hours
     // "8. Block additional requests with this message: 'You can use this option only once per day.'"
     const twentyFourHoursAgo = new Date(Date.now() - TWENTY_FOUR_HOURS_MS);
@@ -88,21 +103,6 @@ exports.requestPasswordResetOTP = async (req, res) => {
       return res.status(429).json({
         success: false,
         message: 'You can use this option only once per day.'
-      });
-    }
-
-    // REQUIREMENT 5: Resend cooldown check
-    const activeCooldown = await PasswordResetOTP.findOne({
-      userId: user._id,
-      isUsed: false,
-      resendCooldownUntil: { $gt: new Date() }
-    });
-
-    if (activeCooldown) {
-      const secondsLeft = Math.ceil((activeCooldown.resendCooldownUntil - Date.now()) / 1000);
-      return res.status(429).json({
-        success: false,
-        message: `Please wait ${secondsLeft} second(s) before requesting a new OTP.`
       });
     }
 

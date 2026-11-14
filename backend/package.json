@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node --test tests/forgotPassword.test.js"
+    "test": "node tests/integrationRunner.js",
+    "test:supertest": "node --test tests/forgotPassword.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

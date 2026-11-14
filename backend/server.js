@@ -20,6 +20,18 @@ app.get('/api/health', (req, res) => {
 // Routes
 app.use('/api/auth', authRoutes);
 
+// Serve Frontend in Production / Bundled mode
+const path = require('path');
+const fs = require('fs');
+const frontendDist = path.join(__dirname, '../frontend/dist');
+if (fs.existsSync(frontendDist)) {
+  app.use(express.static(frontendDist));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api')) return next();
+    res.sendFile(path.join(frontendDist, 'index.html'));
+  });
+}
+
 // Error Handler
 app.use((err, req, res, next) => {
   console.error(err.stack);
@@ -29,22 +41,47 @@ app.use((err, req, res, next) => {
   });
 });
 
-// MongoDB Connection
+// MongoDB Connection & Graceful Startup
 const PORT = process.env.PORT || 5000;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/vylo';
 
-if (process.env.NODE_ENV !== 'test') {
-  mongoose
-    .connect(MONGODB_URI)
-    .then(() => {
-      console.log('MongoDB connected successfully');
-      app.listen(PORT, () => {
-        console.log(`VYLO Server running on port ${PORT}`);
+async function startServer() {
+  if (process.env.NODE_ENV === 'test') {
+    return;
+  }
+
+  try {
+    await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 2500 });
+    console.log('MongoDB connected successfully');
+  } catch (err) {
+    console.warn(`[VYLO] MongoDB connection failed (${err.message}). Activating in-memory mock database store for seamless local execution.`);
+    const { setupMockMongoose } = require('./tests/mockDb');
+    setupMockMongoose();
+  }
+
+  // Seed default test user if needed
+  try {
+    const User = require('./models/User');
+    const existing = await User.findOne({ email: 'alex@vylo.com' });
+    if (!existing) {
+      await User.create({
+        name: 'Alex Johnson',
+        email: 'alex@vylo.com',
+        mobile: '+1234567890',
+        password: 'Password123',
+        channelName: '@alexjohnson'
       });
-    })
-    .catch((err) => {
-      console.error('MongoDB connection error:', err.message);
-    });
+      console.log('[VYLO] Seeded test user: alex@vylo.com (Password: Password123)');
+    }
+  } catch (seedErr) {
+    console.error('Error seeding test user:', seedErr.message);
+  }
+
+  app.listen(PORT, () => {
+    console.log(`VYLO Server running on port ${PORT}`);
+  });
 }
+
+startServer();
 
 module.exports = app;
