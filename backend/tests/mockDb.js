@@ -15,7 +15,8 @@ class MockDatabase {
   }
 
   generateId() {
-    return '507f1f77bcf86cd79943901' + this.idCounter++;
+    const hex = (this.idCounter++).toString(16).padStart(8, '0');
+    return '507f1f77bcf86cd7' + hex;
   }
 
   reset() {
@@ -560,9 +561,14 @@ function setupMockMongoose() {
     if (query._id) {
       if (query._id.$in) {
         if (!query._id.$in.some((id) => id.toString() === item._id.toString())) return false;
+      } else if (query._id.$ne) {
+        if (query._id.$ne.toString() === item._id.toString()) return false;
       } else if (query._id.toString() !== item._id.toString()) {
         return false;
       }
+    }
+    if (query.mediaUrls) {
+      if (!Array.isArray(item.mediaUrls) || !item.mediaUrls.includes(query.mediaUrls)) return false;
     }
     if (query.author) {
       if (query.author.$in) {
@@ -725,9 +731,21 @@ function setupMockMongoose() {
       return { acknowledged: true };
     }
     db.follows = db.follows.filter((item) => {
-      if (query.followerId && item.followerId.toString() !== query.followerId.toString()) return true;
-      if (query.followingId && item.followingId.toString() !== query.followingId.toString()) return true;
-      return false;
+      if (query.$or) {
+        const matchesOr = query.$or.some((cond) => {
+          const fMatch = !cond.followerId || item.followerId.toString() === cond.followerId.toString();
+          const tMatch = !cond.followingId || item.followingId.toString() === cond.followingId.toString();
+          return fMatch && tMatch;
+        });
+        if (matchesOr) return false;
+      }
+      if (query.followerId && item.followerId.toString() === query.followerId.toString()) {
+        if (!query.followingId || item.followingId.toString() === query.followingId.toString()) return false;
+      }
+      if (query.followingId && item.followingId.toString() === query.followingId.toString()) {
+        if (!query.followerId || item.followerId.toString() === query.followerId.toString()) return false;
+      }
+      return true;
     });
     return { acknowledged: true };
   };
@@ -912,6 +930,18 @@ function setupMockMongoose() {
       });
     };
     return makeChainableQuery(getItems);
+  };
+
+  PostComment.findOne = function (query = {}) {
+    const exec = async () => {
+      return db.comments.find((item) => {
+        if (query._id && item._id.toString() !== query._id.toString()) return false;
+        if (query.postId && item.postId.toString() !== query.postId.toString()) return false;
+        if (query.author && item.author.toString() !== query.author.toString()) return false;
+        return true;
+      }) || null;
+    };
+    return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
   };
 
   PostComment.findById = function (id) {

@@ -129,11 +129,47 @@ async function uploadVideo(fileSource, options = {}) {
   };
 }
 
+let deletedMediaLog = [];
+let simulateFailure = false;
+
+/**
+ * Extracts Cloudinary public ID from a Cloudinary asset URL
+ * Example: https://res.cloudinary.com/vylo/image/upload/v1/vylo/public_space/images/xyz.webp
+ * Returns: vylo/public_space/images/xyz
+ */
+function extractCloudinaryPublicId(url) {
+  if (!url || typeof url !== 'string') return null;
+  if (!url.startsWith('http://') && !url.startsWith('https://')) {
+    return url;
+  }
+  try {
+    const parts = url.split('/upload/');
+    if (parts.length > 1) {
+      let pathAfterUpload = parts[1];
+      // Strip version prefix like v12345/ or v1/ if present
+      pathAfterUpload = pathAfterUpload.replace(/^v\d+\//, '');
+      // Strip file extension
+      const lastDot = pathAfterUpload.lastIndexOf('.');
+      if (lastDot > -1) {
+        pathAfterUpload = pathAfterUpload.substring(0, lastDot);
+      }
+      return pathAfterUpload;
+    }
+  } catch (_) {}
+  return null;
+}
+
 /**
  * Delete media resource from Cloudinary
  */
 async function deleteMedia(publicId, resourceType = 'image') {
   if (!publicId) return { success: false };
+
+  if (simulateFailure) {
+    throw new Error('Simulated Cloudinary API connection timeout');
+  }
+
+  deletedMediaLog.push({ publicId, resourceType, deletedAt: new Date() });
 
   if (cloudinaryClient && isConfigured) {
     try {
@@ -154,5 +190,9 @@ module.exports = {
   uploadImage,
   uploadVideo,
   deleteMedia,
+  extractCloudinaryPublicId,
+  getDeletedMediaLog: () => [...deletedMediaLog],
+  clearDeletedMediaLog: () => { deletedMediaLog = []; },
+  setSimulateFailure: (val) => { simulateFailure = Boolean(val); },
   isConfigured: () => isConfigured
 };

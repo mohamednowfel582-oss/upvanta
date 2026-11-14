@@ -4,6 +4,7 @@ const PostReport = require('../models/PostReport');
 const Notification = require('../models/Notification');
 const User = require('../models/User');
 const Friendship = require('../models/Friendship');
+const { deleteMedia, extractCloudinaryPublicId } = require('../services/cloudinaryService');
 const {
   checkPostDuplicate,
   canUserViewPost,
@@ -200,6 +201,10 @@ exports.deletePost = async (req, res) => {
   try {
     const post = req.post; // Provided by checkPostDeletionAuth
 
+    // Fix 3: Capture media info before database deletion
+    const mediaUrls = Array.isArray(post.mediaUrls) ? [...post.mediaUrls] : [];
+    const mediaType = post.mediaType || 'NONE';
+
     if (Post.findByIdAndDelete) {
       await Post.findByIdAndDelete(post._id);
     } else {
@@ -210,6 +215,32 @@ exports.deletePost = async (req, res) => {
     await PostComment.deleteMany({ postId: post._id });
     await PostReport.deleteMany({ postId: post._id });
     await Notification.deleteMany({ entityId: post._id });
+
+    // Fix 3: Cloudinary media asset cleanup
+    // Safely delete Cloudinary media assets that are not referenced by any other post
+    if (mediaUrls.length > 0 && (mediaType === 'IMAGE' || mediaType === 'VIDEO')) {
+      const resourceType = mediaType === 'VIDEO' ? 'video' : 'image';
+
+      for (const mediaUrl of mediaUrls) {
+        try {
+          // Check if any other post still references this asset (e.g. repost/shared post)
+          const otherReferencingPost = await Post.findOne({
+            _id: { $ne: post._id },
+            mediaUrls: mediaUrl
+          });
+
+          if (!otherReferencingPost) {
+            const publicId = extractCloudinaryPublicId(mediaUrl);
+            if (publicId) {
+              await deleteMedia(publicId, resourceType);
+            }
+          }
+        } catch (mediaErr) {
+          // Non-critical: Cloudinary failure must not fail the HTTP request or leave DB inconsistent
+          console.error('[POST CONTROLLER] Cloudinary asset deletion non-fatal failure:', mediaErr.message);
+        }
+      }
+    }
 
     return res.status(200).json({
       success: true,
@@ -302,6 +333,16 @@ exports.toggleSavePost = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: 'Post not found.'
+      });
+    }
+
+    // Fix 2: Bookmark Privacy Enforcement
+    // Verify viewer authorization: private & friends-only posts cannot be bookmarked by unauthorized users
+    const canView = await canUserViewPost(post, req.user._id);
+    if (!canView) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not authorized to bookmark this post.'
       });
     }
 

@@ -1,6 +1,7 @@
 const Follow = require('../models/Follow');
 const User = require('../models/User');
 const Notification = require('../models/Notification');
+const Friendship = require('../models/Friendship');
 
 /**
  * 1. Follow / Unfollow User Toggle
@@ -23,6 +24,23 @@ exports.toggleFollow = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: 'Target user not found.'
+      });
+    }
+
+    // Fix 1: Blocked User Follow Protection
+    // Prevent following someone who has blocked the requester or whom the requester has blocked
+    const isBlocked = await Friendship.findOne({
+      status: 'BLOCKED',
+      $or: [
+        { requester: currentUserId, recipient: userId },
+        { requester: userId, recipient: currentUserId }
+      ]
+    });
+
+    if (isBlocked) {
+      return res.status(403).json({
+        success: false,
+        message: 'Unable to follow this user due to block restrictions.'
       });
     }
 

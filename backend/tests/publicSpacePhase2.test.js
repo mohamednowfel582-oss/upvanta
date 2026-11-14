@@ -18,6 +18,7 @@ const Follow = require('../models/Follow');
 const PostComment = require('../models/PostComment');
 const Notification = require('../models/Notification');
 const PostReport = require('../models/PostReport');
+const { getDeletedMediaLog, clearDeletedMediaLog, setSimulateFailure } = require('../services/cloudinaryService');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -591,6 +592,209 @@ async function runAllTests() {
 
     const post = await Post.findById(alicePostId);
     assert.strictEqual(post, null);
+  });
+
+  // ==========================================
+  // SECTION 7: Backend Security Hardening Tests
+  // ==========================================
+  console.log('\n--- Section 7: Backend Security Hardening Tests ---');
+
+  const userBlocker = await User.create({ name: 'User Blocker', email: 'blocker@vylo.com' });
+  const userTarget = await User.create({ name: 'User Target', email: 'target@vylo.com' });
+  const userInnocent = await User.create({ name: 'User Innocent', email: 'innocent@vylo.com' });
+
+  await testCase('Hardening 1: Blocked users cannot follow each other (403 Forbidden)', async () => {
+    // Blocker blocks Target
+    await callApp(app, 'POST', `/api/public-space/friends/block/${userTarget._id}`, null, authHeaders(userBlocker._id));
+
+    // Target attempts to follow Blocker
+    const res1 = await callApp(app, 'POST', `/api/public-space/follow/${userBlocker._id}`, null, authHeaders(userTarget._id));
+    assert.strictEqual(res1.status, 403);
+    assert.match(res1.body.message, /block restrictions/i);
+
+    // Blocker attempts to follow Target
+    const res2 = await callApp(app, 'POST', `/api/public-space/follow/${userTarget._id}`, null, authHeaders(userBlocker._id));
+    assert.strictEqual(res2.status, 403);
+    assert.match(res2.body.message, /block restrictions/i);
+  });
+
+  await testCase('Hardening 2: Blocking removes existing follow relationships in both directions', async () => {
+    const userA = await User.create({ name: 'Follower A', email: 'fa@vylo.com' });
+    const userB = await User.create({ name: 'Follower B', email: 'fb@vylo.com' });
+
+    // Establish bidirectional follows
+    await Follow.create({ followerId: userA._id, followingId: userB._id });
+    await Follow.create({ followerId: userB._id, followingId: userA._id });
+
+    // Verify follows exist
+    let followsBefore = await Follow.find({
+      $or: [
+        { followerId: userA._id, followingId: userB._id },
+        { followerId: userB._id, followingId: userA._id }
+      ]
+    });
+    assert.strictEqual(followsBefore.length, 2);
+
+    // User A blocks User B
+    const blockRes = await callApp(app, 'POST', `/api/public-space/friends/block/${userB._id}`, null, authHeaders(userA._id));
+    assert.strictEqual(blockRes.status, 200);
+
+    // Verify both follow relationships were purged
+    const followsAfter = await Follow.find({
+      $or: [
+        { followerId: userA._id, followingId: userB._id },
+        { followerId: userB._id, followingId: userA._id }
+      ]
+    });
+    assert.strictEqual(followsAfter.length, 0, 'Both follow directions must be deleted on block');
+  });
+
+  await testCase('Hardening 3: Unrelated follow relationships remain unchanged when blocking', async () => {
+    const userA = await User.create({ name: 'Actor A', email: 'actor_a@vylo.com' });
+    const userB = await User.create({ name: 'Actor B', email: 'actor_b@vylo.com' });
+    const userC = await User.create({ name: 'Unrelated C', email: 'unrelated_c@vylo.com' });
+
+    // A follows B and A follows C
+    await Follow.create({ followerId: userA._id, followingId: userB._id });
+    await Follow.create({ followerId: userA._id, followingId: userC._id });
+
+    // A blocks B
+    await callApp(app, 'POST', `/api/public-space/friends/block/${userB._id}`, null, authHeaders(userA._id));
+
+    // A -> C follow must still be intact
+    const followC = await Follow.findOne({ followerId: userA._id, followingId: userC._id });
+    assert.ok(followC, 'Unrelated follow to User C must remain intact');
+  });
+
+  let privatePostId = null;
+  let friendsOnlyPostId = null;
+
+  await testCase('Hardening 4: Unauthorized users cannot bookmark private posts (HTTP 403)', async () => {
+    // Blocker creates a PRIVATE post
+    const privatePost = await Post.create({
+      author: userBlocker._id,
+      content: 'Blocker confidential notes',
+      privacy: 'PRIVATE'
+    });
+    privatePostId = privatePost._id;
+
+    // Target attempts to bookmark Blocker's private post
+    const res = await callApp(app, 'POST', `/api/public-space/posts/${privatePostId}/save`, null, authHeaders(userTarget._id));
+    assert.strictEqual(res.status, 403);
+    assert.strictEqual(res.body.success, false);
+    assert.match(res.body.message, /not authorized to bookmark/i);
+
+    const targetUser = await User.findById(userTarget._id);
+    const hasBookmark = (targetUser.savedPosts || []).some((id) => id.toString() === privatePostId.toString());
+    assert.strictEqual(hasBookmark, false, 'Private post must not be added to savedPosts');
+  });
+
+  await testCase('Hardening 5: Accepted friends can bookmark friends-only posts, strangers cannot', async () => {
+    // Blocker and Innocent are accepted friends
+    await Friendship.create({
+      requester: userBlocker._id,
+      recipient: userInnocent._id,
+      status: 'ACCEPTED'
+    });
+
+    // Blocker creates a FRIENDS_ONLY post
+    const friendsPost = await Post.create({
+      author: userBlocker._id,
+      content: 'Friends only hangout plan!',
+      privacy: 'FRIENDS_ONLY'
+    });
+    friendsOnlyPostId = friendsPost._id;
+
+    // Innocent (accepted friend) bookmarks it -> Succeeds (200)
+    const friendSaveRes = await callApp(app, 'POST', `/api/public-space/posts/${friendsOnlyPostId}/save`, null, authHeaders(userInnocent._id));
+    assert.strictEqual(friendSaveRes.status, 200);
+    assert.strictEqual(friendSaveRes.body.isSaved, true);
+
+    // Target (not a friend) attempts to bookmark it -> Rejected (403)
+    const strangerSaveRes = await callApp(app, 'POST', `/api/public-space/posts/${friendsOnlyPostId}/save`, null, authHeaders(userTarget._id));
+    assert.strictEqual(strangerSaveRes.status, 403);
+    assert.match(strangerSaveRes.body.message, /not authorized to bookmark/i);
+  });
+
+  await testCase('Hardening 6: Authors can bookmark their own private posts', async () => {
+    // Blocker bookmarks their own private post
+    const res = await callApp(app, 'POST', `/api/public-space/posts/${privatePostId}/save`, null, authHeaders(userBlocker._id));
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.body.isSaved, true);
+
+    const blockerUser = await User.findById(userBlocker._id);
+    const hasBookmark = (blockerUser.savedPosts || []).some((id) => id.toString() === privatePostId.toString());
+    assert.strictEqual(hasBookmark, true, 'Author must be able to bookmark own private post');
+  });
+
+  await testCase('Hardening 7: Deleting image posts cleans up Cloudinary assets', async () => {
+    clearDeletedMediaLog();
+
+    const imgPost = await Post.create({
+      author: userAlice._id,
+      content: 'Post with image attachment',
+      mediaType: 'IMAGE',
+      mediaUrls: ['https://res.cloudinary.com/vylo-demo/image/upload/v1/vylo/public_space/images/test_photo_999.webp']
+    });
+
+    const res = await callApp(app, 'DELETE', `/api/public-space/posts/${imgPost._id}`, null, authHeaders(userAlice._id));
+    assert.strictEqual(res.status, 200);
+
+    const deletedLog = getDeletedMediaLog();
+    assert.strictEqual(deletedLog.length, 1);
+    assert.strictEqual(deletedLog[0].publicId, 'vylo/public_space/images/test_photo_999');
+    assert.strictEqual(deletedLog[0].resourceType, 'image');
+  });
+
+  await testCase('Hardening 8: Deleting video posts cleans up Cloudinary assets', async () => {
+    clearDeletedMediaLog();
+
+    const vidPost = await Post.create({
+      author: userAlice._id,
+      content: 'Post with video attachment',
+      mediaType: 'VIDEO',
+      mediaUrls: ['https://res.cloudinary.com/vylo-demo/video/upload/v1/vylo/public_space/videos/test_clip_888.mp4']
+    });
+
+    const res = await callApp(app, 'DELETE', `/api/public-space/posts/${vidPost._id}`, null, authHeaders(userAlice._id));
+    assert.strictEqual(res.status, 200);
+
+    const deletedLog = getDeletedMediaLog();
+    assert.strictEqual(deletedLog.length, 1);
+    assert.strictEqual(deletedLog[0].publicId, 'vylo/public_space/videos/test_clip_888');
+    assert.strictEqual(deletedLog[0].resourceType, 'video');
+  });
+
+  await testCase('Hardening 9: Cloudinary cleanup failures do not cause inconsistent database state', async () => {
+    clearDeletedMediaLog();
+    setSimulateFailure(true);
+
+    const resilientPost = await Post.create({
+      author: userAlice._id,
+      content: 'Post testing Cloudinary API outage resilience',
+      mediaType: 'IMAGE',
+      mediaUrls: ['https://res.cloudinary.com/vylo-demo/image/upload/v1/vylo/public_space/images/outage_photo_555.webp']
+    });
+
+    // Also attach a comment to verify cascade cleanup
+    await PostComment.create({
+      postId: resilientPost._id,
+      author: userBob._id,
+      content: 'Testing resilience'
+    });
+
+    // Attempt deletion while Cloudinary is simulating API failure
+    const res = await callApp(app, 'DELETE', `/api/public-space/posts/${resilientPost._id}`, null, authHeaders(userAlice._id));
+    assert.strictEqual(res.status, 200, 'Post deletion must succeed with 200 even if Cloudinary has an outage');
+
+    // Verify DB consistency: Post and comments are removed
+    const postInDb = await Post.findById(resilientPost._id);
+    assert.strictEqual(postInDb, null, 'Post must be completely deleted from DB');
+
+    const commentInDb = await PostComment.findOne({ postId: resilientPost._id });
+    assert.strictEqual(commentInDb, null, 'Associated comments must be cascade cleaned');
+
+    setSimulateFailure(false);
   });
 
   console.log('\n================================================================');

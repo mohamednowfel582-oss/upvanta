@@ -1,6 +1,7 @@
 const Friendship = require('../models/Friendship');
 const User = require('../models/User');
 const Notification = require('../models/Notification');
+const Follow = require('../models/Follow');
 
 /**
  * 1. Send Friend Request
@@ -311,6 +312,14 @@ exports.blockUser = async (req, res) => {
       $or: [
         { requester: currentUserId, recipient: targetUserId },
         { requester: targetUserId, recipient: currentUserId }
+      ]
+    });
+
+    // Fix 1: Delete existing follow relationships in both directions
+    await Follow.deleteMany({
+      $or: [
+        { followerId: currentUserId, followingId: targetUserId },
+        { followerId: targetUserId, followingId: currentUserId }
       ]
     });
 
