@@ -36,41 +36,103 @@ async function request(endpoint, options = {}) {
 }
 
 export const authAPI = {
-  login: (credentials) =>
-    request('/auth/login', {
+  // Authentication - supports both login(identifier, password) and login({ identifier, password })
+  login: (identifierOrCreds, password) => {
+    let payload;
+    if (typeof identifierOrCreds === 'object' && identifierOrCreds !== null) {
+      payload = {
+        identifier: identifierOrCreds.identifier || identifierOrCreds.email || identifierOrCreds.mobile,
+        password: identifierOrCreds.password
+      };
+    } else {
+      payload = {
+        identifier: identifierOrCreds,
+        password
+      };
+    }
+    return request('/auth/login', {
       method: 'POST',
-      body: JSON.stringify(credentials)
-    }),
+      body: JSON.stringify(payload)
+    });
+  },
 
-  register: (userData) =>
-    request('/auth/register', {
+  register: (userData) => {
+    const payload = typeof userData === 'object' ? userData : {};
+    return request('/auth/register', {
       method: 'POST',
-      body: JSON.stringify(userData)
-    }),
+      body: JSON.stringify(payload)
+    });
+  },
 
+  getMe: () => request('/auth/me'),
   getProfile: () => request('/auth/me'),
 
-  // Module 2 Forgot Password APIs
-  forgotPasswordRequest: ({ identifier, channel }) =>
-    request('/auth/forgot-password/request', {
+  changePassword: (currentPasswordOrObj, newPassword) => {
+    let payload;
+    if (typeof currentPasswordOrObj === 'object' && currentPasswordOrObj !== null) {
+      payload = {
+        currentPassword: currentPasswordOrObj.currentPassword,
+        newPassword: currentPasswordOrObj.newPassword || currentPasswordOrObj.confirmPassword
+      };
+    } else {
+      payload = {
+        currentPassword: currentPasswordOrObj,
+        newPassword
+      };
+    }
+    return request('/auth/change-password', {
       method: 'POST',
-      body: JSON.stringify({ identifier, channel })
-    }),
+      body: JSON.stringify(payload)
+    });
+  },
 
-  verifyOTP: ({ identifier, otp }) =>
-    request('/auth/forgot-password/verify', {
+  // Module 2: Forgot Password & OTP
+  requestPasswordResetOTP: (identifier, resetMethod = 'EMAIL') => {
+    const payload = typeof identifier === 'object' && identifier !== null
+      ? {
+          identifier: identifier.identifier || identifier.email || identifier.mobile,
+          resetMethod: identifier.resetMethod || identifier.channel || 'EMAIL'
+        }
+      : {
+          identifier,
+          resetMethod: resetMethod || 'EMAIL'
+        };
+    return request('/auth/forgot-password/request', {
       method: 'POST',
-      body: JSON.stringify({ identifier, otp })
-    }),
+      body: JSON.stringify(payload)
+    });
+  },
 
-  changePassword: ({ currentPassword, newPassword, confirmPassword }) =>
-    request('/auth/change-password', {
+  forgotPasswordRequest: (opts) => authAPI.requestPasswordResetOTP(opts),
+
+  verifyOTPAndResetPassword: (identifier, otp) => {
+    const payload = typeof identifier === 'object' && identifier !== null
+      ? {
+          identifier: identifier.identifier || identifier.email || identifier.mobile,
+          otp: identifier.otp
+        }
+      : {
+          identifier,
+          otp
+        };
+    return request('/auth/forgot-password/verify', {
       method: 'POST',
-      body: JSON.stringify({ currentPassword, newPassword, confirmPassword })
-    }),
+      body: JSON.stringify(payload)
+    });
+  },
 
-  getResetHistory: () =>
+  verifyOTP: (opts) => authAPI.verifyOTPAndResetPassword(opts),
+
+  getPasswordResetHistory: () =>
     request('/auth/forgot-password/history', {
+      method: 'GET'
+    }).catch(() => ({ success: false, items: [], history: [] })),
+
+  getResetHistory: () => authAPI.getPasswordResetHistory(),
+
+  // Development delivery preview helper (available only in non-production)
+  getDevInbox: () =>
+    request('/auth/dev-inbox', {
       method: 'GET'
     }).catch(() => ({ success: false, items: [] }))
 };

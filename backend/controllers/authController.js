@@ -75,7 +75,8 @@ exports.register = async (req, res) => {
 // @route   POST /api/auth/login
 exports.login = async (req, res) => {
   try {
-    const { identifier, password } = req.body;
+    const identifier = req.body && (req.body.identifier || req.body.email || req.body.mobile);
+    const password = req.body && req.body.password;
 
     if (!identifier || !password) {
       return res.status(400).json({
