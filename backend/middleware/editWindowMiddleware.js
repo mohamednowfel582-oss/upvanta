@@ -29,6 +29,7 @@ const checkEditWindow = async (req, res, next) => {
     if (post.author.toString() !== req.user._id.toString()) {
       return res.status(403).json({
         success: false,
+        code: 'UNAUTHORIZED_POST_EDIT',
         message: 'You are not authorized to edit this post.'
       });
     }

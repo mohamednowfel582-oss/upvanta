@@ -50,6 +50,18 @@ const userSchema = new mongoose.Schema(
         ref: 'User'
       }
     ],
+    // Module 1 Public Space additions
+    savedPosts: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Post'
+      }
+    ],
+    bio: {
+      type: String,
+      maxlength: [250, 'Bio cannot exceed 250 characters'],
+      default: ''
+    },
     // Module 2 requirement: Force password change after temporary password login
     mustChangePassword: {
       type: Boolean,

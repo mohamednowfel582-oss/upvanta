@@ -6,8 +6,10 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node tests/integrationRunner.js && node tests/publicSpaceFoundation.test.js",
-    "test:module1": "node tests/publicSpaceFoundation.test.js",
+    "test": "node tests/integrationRunner.js && node tests/publicSpaceFoundation.test.js && node tests/publicSpacePhase2.test.js",
+    "test:module1": "node tests/publicSpaceFoundation.test.js && node tests/publicSpacePhase2.test.js",
+    "test:module1:phase1": "node tests/publicSpaceFoundation.test.js",
+    "test:module1:phase2": "node tests/publicSpacePhase2.test.js",
     "test:module2": "node tests/integrationRunner.js",
     "test:supertest": "node --test tests/forgotPassword.test.js"
   },

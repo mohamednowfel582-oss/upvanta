@@ -34,6 +34,71 @@ class MockDatabase {
 
 const db = new MockDatabase();
 
+function makeChainableQuery(getItems) {
+  let sortCriteria = null;
+  let skipCount = 0;
+  let limitCount = null;
+
+  const queryObj = {
+    sort(criteria) {
+      sortCriteria = criteria;
+      return queryObj;
+    },
+    skip(n) {
+      skipCount = Number(n) || 0;
+      return queryObj;
+    },
+    limit(n) {
+      limitCount = Number(n);
+      return queryObj;
+    },
+    select() {
+      return queryObj;
+    },
+    populate() {
+      return queryObj;
+    },
+    async exec() {
+      let items = await getItems();
+      if (!Array.isArray(items)) return items;
+      items = [...items];
+
+      if (sortCriteria) {
+        const [field, direction] = Object.entries(sortCriteria)[0] || [];
+        if (field) {
+          const dir = direction === -1 || direction === 'desc' || direction === 'descending' ? -1 : 1;
+          items.sort((a, b) => {
+            let valA = a[field];
+            let valB = b[field];
+            if (valA instanceof Date) valA = valA.getTime();
+            if (valB instanceof Date) valB = valB.getTime();
+            if (valA < valB) return -1 * dir;
+            if (valA > valB) return 1 * dir;
+            return 0;
+          });
+        }
+      }
+
+      if (skipCount > 0) {
+        items = items.slice(skipCount);
+      }
+      if (limitCount !== null && limitCount !== undefined && limitCount >= 0) {
+        items = items.slice(0, limitCount);
+      }
+
+      return items;
+    },
+    then(resolve, reject) {
+      return queryObj.exec().then(resolve, reject);
+    },
+    catch(reject) {
+      return queryObj.exec().catch(reject);
+    }
+  };
+
+  return queryObj;
+}
+
 function setupMockMongoose() {
   const User = require('../models/User');
   const PasswordResetOTP = require('../models/PasswordResetOTP');
@@ -112,9 +177,38 @@ function setupMockMongoose() {
       if (update.password) user.password = update.password;
       if (update.mustChangePassword !== undefined) user.mustChangePassword = update.mustChangePassword;
       if (update.lastPasswordResetRequestAt) user.lastPasswordResetRequestAt = update.lastPasswordResetRequestAt;
+      if (update.savedPosts) user.savedPosts = update.savedPosts;
+      if (update.bio !== undefined) user.bio = update.bio;
       user.updatedAt = new Date();
     }
     return user;
+  };
+
+  User.find = function (query = {}) {
+    const getItems = async () => {
+      return db.users.filter((item) => {
+        if (query._id) {
+          if (query._id.$in) {
+            if (!query._id.$in.some((id) => id.toString() === item._id.toString())) return false;
+          } else if (query._id.toString() !== item._id.toString()) {
+            return false;
+          }
+        }
+        if (query.$or) {
+          return query.$or.some((cond) => {
+            if (cond.name && cond.name.$in) {
+              return cond.name.$in.some((r) => (r instanceof RegExp ? r.test(item.name) : r === item.name));
+            }
+            if (cond.channelName && cond.channelName.$in) {
+              return cond.channelName.$in.some((r) => (r instanceof RegExp ? r.test(item.channelName || '') : r === item.channelName));
+            }
+            return false;
+          });
+        }
+        return true;
+      });
+    };
+    return makeChainableQuery(getItems);
   };
 
   User.deleteMany = async function () {
@@ -289,7 +383,8 @@ function setupMockMongoose() {
       status: doc.status || 'PENDING',
       acceptedAt: doc.status === 'ACCEPTED' ? (doc.acceptedAt || new Date()) : null,
       createdAt: new Date(),
-      updatedAt: new Date()
+      updatedAt: new Date(),
+      save: async function () { return this; }
     };
     db.friendships.push(record);
     return record;
@@ -314,6 +409,8 @@ function setupMockMongoose() {
     const exec = async () => {
       return db.friendships.find((item) => {
         if (query.status && item.status !== query.status) return false;
+        if (query.requester && item.requester.toString() !== query.requester.toString()) return false;
+        if (query.recipient && item.recipient.toString() !== query.recipient.toString()) return false;
         if (query.$or) {
           const matchesOr = query.$or.some((cond) => {
             const reqMatch = !cond.requester || item.requester.toString() === cond.requester.toString();
@@ -326,6 +423,51 @@ function setupMockMongoose() {
       }) || null;
     };
     return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
+  };
+
+  Friendship.findById = function (id) {
+    const exec = async () => {
+      return db.friendships.find((item) => item._id.toString() === id.toString()) || null;
+    };
+    return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
+  };
+
+  Friendship.findByIdAndUpdate = async function (id, update) {
+    const record = db.friendships.find((item) => item._id.toString() === id.toString());
+    if (record) {
+      if (update.status) record.status = update.status;
+      if (update.acceptedAt) record.acceptedAt = update.acceptedAt;
+      record.updatedAt = new Date();
+    }
+    return record;
+  };
+
+  Friendship.findByIdAndDelete = async function (id) {
+    const index = db.friendships.findIndex((item) => item._id.toString() === id.toString());
+    if (index > -1) {
+      return db.friendships.splice(index, 1)[0];
+    }
+    return null;
+  };
+
+  Friendship.find = function (query = {}) {
+    const getItems = async () => {
+      return db.friendships.filter((item) => {
+        if (query.status && item.status !== query.status) return false;
+        if (query.requester && item.requester.toString() !== query.requester.toString()) return false;
+        if (query.recipient && item.recipient.toString() !== query.recipient.toString()) return false;
+        if (query.$or) {
+          const matchesOr = query.$or.some((cond) => {
+            if (cond.requester && item.requester.toString() === cond.requester.toString()) return true;
+            if (cond.recipient && item.recipient.toString() === cond.recipient.toString()) return true;
+            return false;
+          });
+          if (!matchesOr) return false;
+        }
+        return true;
+      });
+    };
+    return makeChainableQuery(getItems);
   };
 
   Friendship.getAcceptedFriendsCount = async function (userId) {
@@ -350,8 +492,30 @@ function setupMockMongoose() {
     return Boolean(found);
   };
 
-  Friendship.deleteMany = async function () {
-    db.friendships = [];
+  Friendship.deleteMany = async function (filter = {}) {
+    if (!filter || Object.keys(filter).length === 0) {
+      db.friendships = [];
+      return { acknowledged: true };
+    }
+    db.friendships = db.friendships.filter((item) => {
+      if (filter._id && item._id.toString() === filter._id.toString()) return false;
+      if (filter.requester && item.requester.toString() === filter.requester.toString()) {
+        if (!filter.recipient && !filter.status) return false;
+        if (filter.recipient && item.recipient.toString() === filter.recipient.toString()) {
+          if (!filter.status || item.status === filter.status) return false;
+        }
+      }
+      if (filter.status && !filter.requester && !filter.recipient && item.status === filter.status) return false;
+      if (filter.$or) {
+        const matchesOr = filter.$or.some((cond) => {
+          const reqMatch = !cond.requester || item.requester.toString() === cond.requester.toString();
+          const recMatch = !cond.recipient || item.recipient.toString() === cond.recipient.toString();
+          return reqMatch && recMatch;
+        });
+        if (matchesOr) return false;
+      }
+      return true;
+    });
     return { acknowledged: true };
   };
 
@@ -385,35 +549,77 @@ function setupMockMongoose() {
       status: doc.status || 'ACTIVE',
       idempotencyKey: doc.idempotencyKey || null,
       createdAt: doc.createdAt || new Date(),
-      updatedAt: doc.updatedAt || new Date()
+      updatedAt: doc.updatedAt || new Date(),
+      save: async function () { return this; }
     };
     db.posts.push(record);
     return record;
   };
 
-  Post.countDocuments = async function (query = {}) {
-    return db.posts.filter((item) => {
-      if (query.author && item.author.toString() !== query.author.toString()) return false;
-      if (query.status && item.status !== query.status) return false;
-      if (query.createdAt) {
-        if (query.createdAt.$gte && !(new Date(item.createdAt) >= new Date(query.createdAt.$gte))) return false;
-        if (query.createdAt.$lte && !(new Date(item.createdAt) <= new Date(query.createdAt.$lte))) return false;
+  function matchPostFilter(item, query) {
+    if (query._id) {
+      if (query._id.$in) {
+        if (!query._id.$in.some((id) => id.toString() === item._id.toString())) return false;
+      } else if (query._id.toString() !== item._id.toString()) {
+        return false;
       }
-      return true;
-    }).length;
+    }
+    if (query.author) {
+      if (query.author.$in) {
+        if (!query.author.$in.some((id) => id.toString() === item.author.toString())) return false;
+      } else if (query.author.toString() !== item.author.toString()) {
+        return false;
+      }
+    }
+    if (query.status && item.status !== query.status) return false;
+    if (query.privacy) {
+      if (query.privacy.$in) {
+        if (!query.privacy.$in.includes(item.privacy)) return false;
+      } else if (query.privacy !== item.privacy) {
+        return false;
+      }
+    }
+    if (query.hashtags) {
+      if (!Array.isArray(item.hashtags) || !item.hashtags.includes(query.hashtags.toLowerCase())) return false;
+    }
+    if (query.idempotencyKey) {
+      if (!item.idempotencyKey || item.idempotencyKey !== query.idempotencyKey) return false;
+    }
+    if (query.createdAt) {
+      if (query.createdAt.$gte && !(new Date(item.createdAt) >= new Date(query.createdAt.$gte))) return false;
+      if (query.createdAt.$lte && !(new Date(item.createdAt) <= new Date(query.createdAt.$lte))) return false;
+    }
+    if (query.$or) {
+      const orMatched = query.$or.some((subQ) => {
+        if (subQ.privacy && item.privacy !== subQ.privacy) return false;
+        if (subQ.author) {
+          if (subQ.author.$in) {
+            if (!subQ.author.$in.some((id) => id.toString() === item.author.toString())) return false;
+          } else if (subQ.author.toString() !== item.author.toString()) {
+            return false;
+          }
+        }
+        return true;
+      });
+      if (!orMatched) return false;
+    }
+    return true;
+  }
+
+  Post.countDocuments = async function (query = {}) {
+    return db.posts.filter((item) => matchPostFilter(item, query)).length;
+  };
+
+  Post.find = function (query = {}) {
+    const getItems = async () => {
+      return db.posts.filter((item) => matchPostFilter(item, query));
+    };
+    return makeChainableQuery(getItems);
   };
 
   Post.findOne = function (query = {}) {
     const exec = async () => {
-      return db.posts.find((item) => {
-        if (query._id && item._id.toString() !== query._id.toString()) return false;
-        if (query.author && item.author.toString() !== query.author.toString()) return false;
-        if (query.idempotencyKey && item.idempotencyKey !== query.idempotencyKey) return false;
-        if (query.createdAt && query.createdAt.$gte) {
-          if (!(new Date(item.createdAt) >= new Date(query.createdAt.$gte))) return false;
-        }
-        return true;
-      }) || null;
+      return db.posts.find((item) => matchPostFilter(item, query)) || null;
     };
     return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
   };
@@ -433,9 +639,33 @@ function setupMockMongoose() {
       if (update.editedAt) record.editedAt = update.editedAt;
       if (update.status) record.status = update.status;
       if (update.reportsCount !== undefined) record.reportsCount = update.reportsCount;
+      if (update.likes) record.likes = update.likes;
+      if (update.likesCount !== undefined) record.likesCount = update.likesCount;
+      if (update.savesCount !== undefined) record.savesCount = update.savesCount;
+      if (update.commentsCount !== undefined) record.commentsCount = update.commentsCount;
+      if (update.sharesCount !== undefined) record.sharesCount = update.sharesCount;
+      if (update.viewsCount !== undefined) record.viewsCount = update.viewsCount;
+      if (update.hashtags) record.hashtags = update.hashtags;
+      if (update.mentions) record.mentions = update.mentions;
+      if (update.mediaType) record.mediaType = update.mediaType;
+      if (update.mediaUrls) record.mediaUrls = update.mediaUrls;
+      if (update.privacy) record.privacy = update.privacy;
+      if (update.$inc) {
+        for (const [k, v] of Object.entries(update.$inc)) {
+          record[k] = (record[k] || 0) + v;
+        }
+      }
       record.updatedAt = new Date();
     }
     return record;
+  };
+
+  Post.findByIdAndDelete = async function (id) {
+    const index = db.posts.findIndex((item) => item._id.toString() === id.toString());
+    if (index > -1) {
+      return db.posts.splice(index, 1)[0];
+    }
+    return null;
   };
 
   Post.deleteMany = async function () {
@@ -459,8 +689,46 @@ function setupMockMongoose() {
     return record;
   };
 
-  Follow.deleteMany = async function () {
-    db.follows = [];
+  Follow.findOne = function (query = {}) {
+    const exec = async () => {
+      return db.follows.find((item) => {
+        if (query.followerId && item.followerId.toString() !== query.followerId.toString()) return false;
+        if (query.followingId && item.followingId.toString() !== query.followingId.toString()) return false;
+        return true;
+      }) || null;
+    };
+    return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
+  };
+
+  Follow.find = function (query = {}) {
+    const getItems = async () => {
+      return db.follows.filter((item) => {
+        if (query.followerId && item.followerId.toString() !== query.followerId.toString()) return false;
+        if (query.followingId && item.followingId.toString() !== query.followingId.toString()) return false;
+        return true;
+      });
+    };
+    return makeChainableQuery(getItems);
+  };
+
+  Follow.findByIdAndDelete = async function (id) {
+    const index = db.follows.findIndex((item) => item._id.toString() === id.toString());
+    if (index > -1) {
+      return db.follows.splice(index, 1)[0];
+    }
+    return null;
+  };
+
+  Follow.deleteMany = async function (query = {}) {
+    if (!query || Object.keys(query).length === 0) {
+      db.follows = [];
+      return { acknowledged: true };
+    }
+    db.follows = db.follows.filter((item) => {
+      if (query.followerId && item.followerId.toString() !== query.followerId.toString()) return true;
+      if (query.followingId && item.followingId.toString() !== query.followingId.toString()) return true;
+      return false;
+    });
     return { acknowledged: true };
   };
 
@@ -538,14 +806,78 @@ function setupMockMongoose() {
       message: doc.message || '',
       isRead: doc.isRead || false,
       createdAt: new Date(),
-      updatedAt: new Date()
+      updatedAt: new Date(),
+      save: async function () { return this; }
     };
     db.notifications.push(record);
     return record;
   };
 
-  Notification.deleteMany = async function () {
-    db.notifications = [];
+  Notification.countDocuments = async function (query = {}) {
+    return db.notifications.filter((item) => {
+      if (query.recipient && item.recipient.toString() !== query.recipient.toString()) return false;
+      if (query.sender && item.sender.toString() !== query.sender.toString()) return false;
+      if (query.type && item.type !== query.type) return false;
+      if (query.isRead !== undefined && item.isRead !== query.isRead) return false;
+      return true;
+    }).length;
+  };
+
+  Notification.findOne = function (query = {}) {
+    const exec = async () => {
+      return db.notifications.find((item) => {
+        if (query._id && item._id.toString() !== query._id.toString()) return false;
+        if (query.recipient && item.recipient.toString() !== query.recipient.toString()) return false;
+        if (query.sender && item.sender.toString() !== query.sender.toString()) return false;
+        if (query.type && item.type !== query.type) return false;
+        return true;
+      }) || null;
+    };
+    return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
+  };
+
+  Notification.find = function (query = {}) {
+    const getItems = async () => {
+      return db.notifications.filter((item) => {
+        if (query.recipient && item.recipient.toString() !== query.recipient.toString()) return false;
+        if (query.sender && item.sender.toString() !== query.sender.toString()) return false;
+        if (query.type && item.type !== query.type) return false;
+        if (query.isRead !== undefined && item.isRead !== query.isRead) return false;
+        return true;
+      });
+    };
+    return makeChainableQuery(getItems);
+  };
+
+  Notification.findByIdAndUpdate = async function (id, update) {
+    const record = db.notifications.find((item) => item._id.toString() === id.toString());
+    if (record) {
+      if (update.isRead !== undefined) record.isRead = update.isRead;
+      record.updatedAt = new Date();
+    }
+    return record;
+  };
+
+  Notification.updateMany = async function (filter, update) {
+    db.notifications.forEach((item) => {
+      if (filter.recipient && item.recipient.toString() === filter.recipient.toString()) {
+        if (filter.isRead !== undefined && item.isRead === filter.isRead) {
+          if (update.isRead !== undefined) item.isRead = update.isRead;
+        }
+      }
+    });
+    return { acknowledged: true };
+  };
+
+  Notification.deleteMany = async function (filter = {}) {
+    if (!filter || Object.keys(filter).length === 0) {
+      db.notifications = [];
+      return { acknowledged: true };
+    }
+    db.notifications = db.notifications.filter((item) => {
+      if (filter.entityId && item.entityId && item.entityId.toString() === filter.entityId.toString()) return false;
+      return true;
+    });
     return { acknowledged: true };
   };
 
@@ -564,14 +896,49 @@ function setupMockMongoose() {
       isEdited: doc.isEdited || false,
       editedAt: doc.editedAt || null,
       createdAt: new Date(),
-      updatedAt: new Date()
+      updatedAt: new Date(),
+      save: async function () { return this; }
     };
     db.comments.push(record);
     return record;
   };
 
-  PostComment.deleteMany = async function () {
-    db.comments = [];
+  PostComment.find = function (query = {}) {
+    const getItems = async () => {
+      return db.comments.filter((item) => {
+        if (query.postId && item.postId.toString() !== query.postId.toString()) return false;
+        if (query.author && item.author.toString() !== query.author.toString()) return false;
+        return true;
+      });
+    };
+    return makeChainableQuery(getItems);
+  };
+
+  PostComment.findById = function (id) {
+    const exec = async () => {
+      return db.comments.find((item) => item._id.toString() === id.toString()) || null;
+    };
+    return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
+  };
+
+  PostComment.findByIdAndDelete = async function (id) {
+    const index = db.comments.findIndex((item) => item._id.toString() === id.toString());
+    if (index > -1) {
+      return db.comments.splice(index, 1)[0];
+    }
+    return null;
+  };
+
+  PostComment.deleteMany = async function (filter = {}) {
+    if (!filter || Object.keys(filter).length === 0) {
+      db.comments = [];
+      return { acknowledged: true };
+    }
+    db.comments = db.comments.filter((item) => {
+      if (filter._id && item._id.toString() === filter._id.toString()) return false;
+      if (filter.postId && item.postId.toString() === filter.postId.toString()) return false;
+      return true;
+    });
     return { acknowledged: true };
   };
 }
