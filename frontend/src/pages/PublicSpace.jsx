@@ -91,9 +91,8 @@ export const PublicSpace = () => {
     if (!isAuthenticated) return;
     try {
       const res = await publicSpaceAPI.getPendingFriendRequests();
-      if (res && res.requests) {
-        setPendingReqCount(res.requests.length);
-      }
+      const count = res?.incomingCount ?? (res?.requests?.length || res?.incoming?.length || 0);
+      setPendingReqCount(count);
     } catch (err) {
       // Ignore
     }

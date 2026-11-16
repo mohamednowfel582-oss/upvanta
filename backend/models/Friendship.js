@@ -6,12 +6,14 @@ const friendshipSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: [true, 'Requester user ID is required'],
+      alias: 'requesterId',
       index: true
     },
     recipient: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: [true, 'Recipient user ID is required'],
+      alias: 'recipientId',
       index: true
     },
     status: {
@@ -36,6 +38,8 @@ friendshipSchema.index({ requester: 1, status: 1 });
 
 // Validation: prevent self-friendship
 friendshipSchema.pre('validate', function (next) {
+  if (!this.requester && this.requesterId) this.requester = this.requesterId;
+  if (!this.recipient && this.recipientId) this.recipient = this.recipientId;
   if (this.requester && this.recipient && this.requester.toString() === this.recipient.toString()) {
     return next(new Error('Users cannot send friend requests to themselves.'));
   }

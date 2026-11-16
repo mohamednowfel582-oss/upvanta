@@ -378,13 +378,17 @@ function setupMockMongoose() {
   // Override Friendship methods
   const Friendship = require('../models/Friendship');
   Friendship.create = async function (doc) {
-    if (doc.requester && doc.recipient && doc.requester.toString() === doc.recipient.toString()) {
+    const requester = doc.requester || doc.requesterId;
+    const recipient = doc.recipient || doc.recipientId;
+    if (requester && recipient && requester.toString() === recipient.toString()) {
       throw new Error('Users cannot send friend requests to themselves.');
     }
     const record = {
       _id: doc._id || db.generateId(),
-      requester: doc.requester,
-      recipient: doc.recipient,
+      requester,
+      recipient,
+      requesterId: requester,
+      recipientId: recipient,
       status: doc.status || 'PENDING',
       acceptedAt: doc.status === 'ACCEPTED' ? (doc.acceptedAt || new Date()) : null,
       createdAt: new Date(),
@@ -396,12 +400,25 @@ function setupMockMongoose() {
   };
 
   Friendship.countDocuments = async function (query = {}) {
+    const targetRequester = query.requester || query.requesterId;
+    const targetRecipient = query.recipient || query.recipientId;
     return db.friendships.filter((item) => {
       if (query.status && item.status !== query.status) return false;
+      const itemReq = item.requester || item.requesterId;
+      const itemRec = item.recipient || item.recipientId;
+      if (targetRequester && (!itemReq || itemReq.toString() !== targetRequester.toString())) return false;
+      if (targetRecipient && (!itemRec || itemRec.toString() !== targetRecipient.toString())) return false;
       if (query.$or) {
         const matchesOr = query.$or.some((cond) => {
-          if (cond.requester && item.requester.toString() === cond.requester.toString()) return true;
-          if (cond.recipient && item.recipient.toString() === cond.recipient.toString()) return true;
+          const condReq = cond.requester || cond.requesterId;
+          const condRec = cond.recipient || cond.recipientId;
+          if (condReq && condRec) {
+            return itemReq && itemRec &&
+              itemReq.toString() === condReq.toString() &&
+              itemRec.toString() === condRec.toString();
+          }
+          if (condReq && itemReq && itemReq.toString() === condReq.toString()) return true;
+          if (condRec && itemRec && itemRec.toString() === condRec.toString()) return true;
           return false;
         });
         if (!matchesOr) return false;
@@ -412,14 +429,20 @@ function setupMockMongoose() {
 
   Friendship.findOne = function (query = {}) {
     const exec = async () => {
+      const targetRequester = query.requester || query.requesterId;
+      const targetRecipient = query.recipient || query.recipientId;
       return db.friendships.find((item) => {
         if (query.status && item.status !== query.status) return false;
-        if (query.requester && item.requester.toString() !== query.requester.toString()) return false;
-        if (query.recipient && item.recipient.toString() !== query.recipient.toString()) return false;
+        const itemReq = item.requester || item.requesterId;
+        const itemRec = item.recipient || item.recipientId;
+        if (targetRequester && (!itemReq || itemReq.toString() !== targetRequester.toString())) return false;
+        if (targetRecipient && (!itemRec || itemRec.toString() !== targetRecipient.toString())) return false;
         if (query.$or) {
           const matchesOr = query.$or.some((cond) => {
-            const reqMatch = !cond.requester || item.requester.toString() === cond.requester.toString();
-            const recMatch = !cond.recipient || item.recipient.toString() === cond.recipient.toString();
+            const condReq = cond.requester || cond.requesterId;
+            const condRec = cond.recipient || cond.recipientId;
+            const reqMatch = !condReq || (itemReq && itemReq.toString() === condReq.toString());
+            const recMatch = !condRec || (itemRec && itemRec.toString() === condRec.toString());
             return reqMatch && recMatch;
           });
           if (!matchesOr) return false;
@@ -457,14 +480,25 @@ function setupMockMongoose() {
 
   Friendship.find = function (query = {}) {
     const getItems = async () => {
+      const targetRequester = query.requester || query.requesterId;
+      const targetRecipient = query.recipient || query.recipientId;
       return db.friendships.filter((item) => {
         if (query.status && item.status !== query.status) return false;
-        if (query.requester && item.requester.toString() !== query.requester.toString()) return false;
-        if (query.recipient && item.recipient.toString() !== query.recipient.toString()) return false;
+        const itemReq = item.requester || item.requesterId;
+        const itemRec = item.recipient || item.recipientId;
+        if (targetRequester && (!itemReq || itemReq.toString() !== targetRequester.toString())) return false;
+        if (targetRecipient && (!itemRec || itemRec.toString() !== targetRecipient.toString())) return false;
         if (query.$or) {
           const matchesOr = query.$or.some((cond) => {
-            if (cond.requester && item.requester.toString() === cond.requester.toString()) return true;
-            if (cond.recipient && item.recipient.toString() === cond.recipient.toString()) return true;
+            const condReq = cond.requester || cond.requesterId;
+            const condRec = cond.recipient || cond.recipientId;
+            if (condReq && condRec) {
+              const reqMatch = itemReq && itemReq.toString() === condReq.toString();
+              const recMatch = itemRec && itemRec.toString() === condRec.toString();
+              return reqMatch && recMatch;
+            }
+            if (condReq && itemReq && itemReq.toString() === condReq.toString()) return true;
+            if (condRec && itemRec && itemRec.toString() === condRec.toString()) return true;
             return false;
           });
           if (!matchesOr) return false;
@@ -476,11 +510,14 @@ function setupMockMongoose() {
   };
 
   Friendship.getAcceptedFriendsCount = async function (userId) {
+    if (!userId) return 0;
     return db.friendships.filter((item) => {
       if (item.status !== 'ACCEPTED') return false;
+      const itemReq = item.requester || item.requesterId;
+      const itemRec = item.recipient || item.recipientId;
       return (
-        item.requester.toString() === userId.toString() ||
-        item.recipient.toString() === userId.toString()
+        (itemReq && itemReq.toString() === userId.toString()) ||
+        (itemRec && itemRec.toString() === userId.toString())
       );
     }).length;
   };
@@ -490,8 +527,11 @@ function setupMockMongoose() {
     if (userIdA.toString() === userIdB.toString()) return true;
     const found = db.friendships.find((item) => {
       if (item.status !== 'ACCEPTED') return false;
-      const match1 = item.requester.toString() === userIdA.toString() && item.recipient.toString() === userIdB.toString();
-      const match2 = item.requester.toString() === userIdB.toString() && item.recipient.toString() === userIdA.toString();
+      const itemReq = item.requester || item.requesterId;
+      const itemRec = item.recipient || item.recipientId;
+      if (!itemReq || !itemRec) return false;
+      const match1 = itemReq.toString() === userIdA.toString() && itemRec.toString() === userIdB.toString();
+      const match2 = itemReq.toString() === userIdB.toString() && itemRec.toString() === userIdA.toString();
       return match1 || match2;
     });
     return Boolean(found);
@@ -502,19 +542,25 @@ function setupMockMongoose() {
       db.friendships = [];
       return { acknowledged: true };
     }
+    const filterReq = filter.requester || filter.requesterId;
+    const filterRec = filter.recipient || filter.recipientId;
     db.friendships = db.friendships.filter((item) => {
       if (filter._id && item._id.toString() === filter._id.toString()) return false;
-      if (filter.requester && item.requester.toString() === filter.requester.toString()) {
-        if (!filter.recipient && !filter.status) return false;
-        if (filter.recipient && item.recipient.toString() === filter.recipient.toString()) {
+      const itemReq = item.requester || item.requesterId;
+      const itemRec = item.recipient || item.recipientId;
+      if (filterReq && itemReq && itemReq.toString() === filterReq.toString()) {
+        if (!filterRec && !filter.status) return false;
+        if (filterRec && itemRec && itemRec.toString() === filterRec.toString()) {
           if (!filter.status || item.status === filter.status) return false;
         }
       }
-      if (filter.status && !filter.requester && !filter.recipient && item.status === filter.status) return false;
+      if (filter.status && !filterReq && !filterRec && item.status === filter.status) return false;
       if (filter.$or) {
         const matchesOr = filter.$or.some((cond) => {
-          const reqMatch = !cond.requester || item.requester.toString() === cond.requester.toString();
-          const recMatch = !cond.recipient || item.recipient.toString() === cond.recipient.toString();
+          const condReq = cond.requester || cond.requesterId;
+          const condRec = cond.recipient || cond.recipientId;
+          const reqMatch = !condReq || (itemReq && itemReq.toString() === condReq.toString());
+          const recMatch = !condRec || (itemRec && itemRec.toString() === condRec.toString());
           return reqMatch && recMatch;
         });
         if (matchesOr) return false;

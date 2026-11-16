@@ -34,10 +34,10 @@ export const FriendshipManager = ({ onUpdate, showToast }) => {
         setFriendsList(res?.friends || []);
       } else if (subTab === 'received') {
         const res = await publicSpaceAPI.getPendingFriendRequests();
-        setReceivedList(res?.requests || []);
+        setReceivedList(res?.incoming || res?.requests || []);
       } else if (subTab === 'sent') {
         const res = await publicSpaceAPI.getSentFriendRequests();
-        setSentList(res?.requests || []);
+        setSentList(res?.outgoing || res?.requests || []);
       } else if (subTab === 'blocked') {
         const res = await publicSpaceAPI.getBlockedUsers();
         setBlockedList(res?.blockedUsers || []);
@@ -77,7 +77,7 @@ export const FriendshipManager = ({ onUpdate, showToast }) => {
     try {
       await publicSpaceAPI.respondFriendRequest(requestId, 'ACCEPT');
       showToast && showToast(`You and ${name || 'User'} are now friends!`, 'success');
-      setReceivedList((prev) => prev.filter((r) => r._id !== requestId));
+      setReceivedList((prev) => prev.filter((r) => (r._id || r.requestId) !== requestId));
       if (onUpdate) onUpdate();
     } catch (err) {
       showToast && showToast(err.message || 'Failed to accept request', 'error');
@@ -88,7 +88,7 @@ export const FriendshipManager = ({ onUpdate, showToast }) => {
     try {
       await publicSpaceAPI.respondFriendRequest(requestId, 'REJECT');
       showToast && showToast('Request declined', 'info');
-      setReceivedList((prev) => prev.filter((r) => r._id !== requestId));
+      setReceivedList((prev) => prev.filter((r) => (r._id || r.requestId) !== requestId));
       if (onUpdate) onUpdate();
     } catch (err) {
       showToast && showToast(err.message || 'Failed to decline request', 'error');
@@ -99,7 +99,8 @@ export const FriendshipManager = ({ onUpdate, showToast }) => {
     try {
       await publicSpaceAPI.cancelFriendRequest(requestId);
       showToast && showToast('Friend request cancelled', 'info');
-      setSentList((prev) => prev.filter((r) => r._id !== requestId));
+      setSentList((prev) => prev.filter((r) => (r._id || r.requestId) !== requestId));
+      if (onUpdate) onUpdate();
     } catch (err) {
       showToast && showToast(err.message || 'Failed to cancel request', 'error');
     }
@@ -389,11 +390,12 @@ export const FriendshipManager = ({ onUpdate, showToast }) => {
                 </div>
               ) : (
                 receivedList.map((req) => {
-                  const requester = req.requester || {};
+                  const reqId = req._id || req.requestId;
+                  const requester = req.requester || req.user || {};
 
                   return (
                     <div
-                      key={req._id}
+                      key={reqId}
                       style={{
                         background: 'var(--bg-surface)',
                         border: '1px solid var(--border-color)',
@@ -422,7 +424,7 @@ export const FriendshipManager = ({ onUpdate, showToast }) => {
 
                       <div style={{ display: 'flex', gap: '8px' }}>
                         <button
-                          onClick={() => handleAcceptRequest(req._id, requester.name)}
+                          onClick={() => handleAcceptRequest(reqId, requester.name)}
                           className="ps-btn-accept"
                           style={{
                             display: 'flex',
@@ -436,7 +438,7 @@ export const FriendshipManager = ({ onUpdate, showToast }) => {
                           <span>Accept</span>
                         </button>
                         <button
-                          onClick={() => handleDeclineRequest(req._id)}
+                          onClick={() => handleDeclineRequest(reqId)}
                           className="ps-btn-decline"
                           style={{
                             display: 'flex',
@@ -476,11 +478,12 @@ export const FriendshipManager = ({ onUpdate, showToast }) => {
                 </div>
               ) : (
                 sentList.map((req) => {
-                  const recipient = req.recipient || {};
+                  const reqId = req._id || req.requestId;
+                  const recipient = req.recipient || req.user || {};
 
                   return (
                     <div
-                      key={req._id}
+                      key={reqId}
                       style={{
                         background: 'var(--bg-surface)',
                         border: '1px solid var(--border-color)',
@@ -508,7 +511,7 @@ export const FriendshipManager = ({ onUpdate, showToast }) => {
                       </div>
 
                       <button
-                        onClick={() => handleCancelSent(req._id)}
+                        onClick={() => handleCancelSent(reqId)}
                         className="ps-btn-decline"
                         style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
                       >

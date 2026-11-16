@@ -32,9 +32,8 @@ export const TrendingWidget = ({
     setLoadingRequests(true);
     try {
       const res = await publicSpaceAPI.getPendingFriendRequests();
-      if (res && res.requests) {
-        setPendingRequests(res.requests.slice(0, 4));
-      }
+      const list = res?.requests || res?.incoming || [];
+      setPendingRequests(list.slice(0, 4));
     } catch (err) {
       // User might be unauthenticated or error
     } finally {
@@ -51,7 +50,7 @@ export const TrendingWidget = ({
     setActionInProgress((prev) => ({ ...prev, [requestId]: true }));
     try {
       await publicSpaceAPI.respondFriendRequest(requestId, 'ACCEPT');
-      setPendingRequests((prev) => prev.filter((r) => r._id !== requestId));
+      setPendingRequests((prev) => prev.filter((r) => (r._id || r.requestId) !== requestId));
       showToast && showToast(`You and ${requesterName} are now friends!`, 'success');
       if (onFriendActionSuccess) onFriendActionSuccess();
     } catch (err) {
@@ -65,7 +64,7 @@ export const TrendingWidget = ({
     setActionInProgress((prev) => ({ ...prev, [requestId]: true }));
     try {
       await publicSpaceAPI.respondFriendRequest(requestId, 'REJECT');
-      setPendingRequests((prev) => prev.filter((r) => r._id !== requestId));
+      setPendingRequests((prev) => prev.filter((r) => (r._id || r.requestId) !== requestId));
       showToast && showToast('Friend request declined', 'info');
       if (onFriendActionSuccess) onFriendActionSuccess();
     } catch (err) {
@@ -164,11 +163,12 @@ export const TrendingWidget = ({
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             {pendingRequests.map((req) => {
-              const requester = req.requester || {};
-              const isWorking = actionInProgress[req._id];
+              const reqId = req._id || req.requestId;
+              const requester = req.requester || req.user || {};
+              const isWorking = actionInProgress[reqId];
 
               return (
-                <div key={req._id} className="ps-req-item">
+                <div key={reqId} className="ps-req-item">
                   <div className="ps-avatar-circle small">
                     {requester.name ? requester.name[0].toUpperCase() : 'U'}
                   </div>
@@ -182,7 +182,7 @@ export const TrendingWidget = ({
 
                   <div className="ps-req-actions">
                     <button
-                      onClick={() => handleAcceptRequest(req._id, requester.name)}
+                      onClick={() => handleAcceptRequest(reqId, requester.name)}
                       disabled={isWorking}
                       className="ps-btn-accept"
                       title="Accept request"
@@ -190,7 +190,7 @@ export const TrendingWidget = ({
                       <Check size={14} />
                     </button>
                     <button
-                      onClick={() => handleDeclineRequest(req._id)}
+                      onClick={() => handleDeclineRequest(reqId)}
                       disabled={isWorking}
                       className="ps-btn-decline"
                       title="Decline request"

@@ -114,7 +114,8 @@ exports.acceptFriendRequest = async (req, res) => {
     }
 
     // Only the recipient can accept
-    if (friendship.recipient.toString() !== req.user._id.toString()) {
+    const recipientId = friendship.recipient || friendship.recipientId;
+    if (recipientId.toString() !== req.user._id.toString()) {
       return res.status(403).json({
         success: false,
         message: 'Only the recipient of a friend request can accept it.'
@@ -179,7 +180,8 @@ exports.rejectFriendRequest = async (req, res) => {
       });
     }
 
-    if (friendship.recipient.toString() !== req.user._id.toString()) {
+    const recipientId = friendship.recipient || friendship.recipientId;
+    if (recipientId.toString() !== req.user._id.toString()) {
       return res.status(403).json({
         success: false,
         message: 'Only the recipient can reject this request.'
@@ -222,7 +224,8 @@ exports.cancelFriendRequest = async (req, res) => {
       });
     }
 
-    if (friendship.requester.toString() !== req.user._id.toString()) {
+    const requesterId = friendship.requester || friendship.requesterId;
+    if (requesterId.toString() !== req.user._id.toString()) {
       return res.status(403).json({
         success: false,
         message: 'Only the sender can cancel this request.'
@@ -388,15 +391,18 @@ exports.getFriendsList = async (req, res) => {
     }
 
     // Resolve friend user profiles
-    const friendIds = friendships.map((f) =>
-      f.requester.toString() === currentUserId ? f.recipient : f.requester
-    );
+    const friendIds = friendships.map((f) => {
+      const reqId = (f.requester || f.requesterId).toString();
+      const recId = (f.recipient || f.recipientId).toString();
+      return reqId === currentUserId ? recId : reqId;
+    });
 
     const friends = [];
     for (const fId of friendIds) {
       const u = await User.findById(fId);
       if (u) {
         friends.push({
+          _id: u._id,
           id: u._id,
           name: u.name,
           email: u.email,
@@ -444,20 +450,50 @@ exports.getFriendRequests = async (req, res) => {
       });
 
       for (const rec of incRecords) {
-        const u = await User.findById(rec.requester);
+        const senderId = rec.requester || rec.requesterId;
+        const u = await User.findById(senderId);
+        const userObj = u
+          ? {
+              _id: u._id,
+              id: u._id,
+              name: u.name,
+              email: u.email,
+              avatar: u.avatar,
+              channelName: u.channelName
+            }
+          : null;
+
         incoming.push({
+          _id: rec._id,
           requestId: rec._id,
           createdAt: rec.createdAt,
-          user: u ? { id: u._id, name: u.name, email: u.email, avatar: u.avatar } : null
+          user: userObj,
+          requester: userObj,
+          status: rec.status || 'PENDING'
         });
       }
 
       for (const rec of outRecords) {
-        const u = await User.findById(rec.recipient);
+        const targetId = rec.recipient || rec.recipientId;
+        const u = await User.findById(targetId);
+        const userObj = u
+          ? {
+              _id: u._id,
+              id: u._id,
+              name: u.name,
+              email: u.email,
+              avatar: u.avatar,
+              channelName: u.channelName
+            }
+          : null;
+
         outgoing.push({
+          _id: rec._id,
           requestId: rec._id,
           createdAt: rec.createdAt,
-          user: u ? { id: u._id, name: u.name, email: u.email, avatar: u.avatar } : null
+          user: userObj,
+          recipient: userObj,
+          status: rec.status || 'PENDING'
         });
       }
     }
@@ -466,6 +502,8 @@ exports.getFriendRequests = async (req, res) => {
       success: true,
       incomingCount: incoming.length,
       outgoingCount: outgoing.length,
+      count: incoming.length,
+      requests: incoming, // for frontend compatibility (res.requests)
       incoming,
       outgoing
     });

@@ -64,9 +64,11 @@ async function startServer() {
   // Seed default test user if needed
   try {
     const User = require('./models/User');
-    const existing = await User.findOne({ email: 'alex@vylo.com' });
-    if (!existing) {
-      await User.create({
+    const Friendship = require('./models/Friendship');
+
+    let alex = await User.findOne({ email: 'alex@vylo.com' });
+    if (!alex) {
+      alex = await User.create({
         name: 'Alex Johnson',
         email: 'alex@vylo.com',
         mobile: '+1234567890',
@@ -74,6 +76,36 @@ async function startServer() {
         channelName: '@alexjohnson'
       });
       console.log('[VYLO] Seeded test user: alex@vylo.com (Password: Password123)');
+    }
+
+    let mohamed = await User.findOne({ email: 'mohamednowfel582@vylo.com' });
+    if (!mohamed) {
+      mohamed = await User.create({
+        name: 'Mohamed Nowfel',
+        email: 'mohamednowfel582@vylo.com',
+        mobile: '+1987654321',
+        password: 'Password123',
+        channelName: '@mohamednowfel'
+      });
+      console.log('[VYLO] Seeded test user: mohamednowfel582@vylo.com (Password: Password123)');
+    }
+
+    // Seed pending friend request from Alex to Mohamed if no relationship exists
+    if (alex && mohamed && Friendship.findOne) {
+      const existingRel = await Friendship.findOne({
+        $or: [
+          { requester: alex._id, recipient: mohamed._id },
+          { requester: mohamed._id, recipient: alex._id }
+        ]
+      });
+      if (!existingRel) {
+        await Friendship.create({
+          requester: alex._id,
+          recipient: mohamed._id,
+          status: 'PENDING'
+        });
+        console.log('[VYLO] Seeded pending friend request: Alex -> Mohamed');
+      }
     }
   } catch (seedErr) {
     console.error('Error seeding test user:', seedErr.message);

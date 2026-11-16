@@ -262,9 +262,22 @@ export const publicSpaceAPI = {
   getFriends: () => publicSpaceAPI.getFriendsList(),
 
   getFriendRequests: () => request('/public-space/friends/requests'),
-  getPendingFriendRequests: () => publicSpaceAPI.getFriendRequests(),
+  getPendingFriendRequests: async () => {
+    const res = await publicSpaceAPI.getFriendRequests();
+    return {
+      ...res,
+      requests: res.incoming || res.requests || []
+    };
+  },
 
-  getSentFriendRequests: () => Promise.resolve({ success: true, count: 0, requests: [] }),
+  getSentFriendRequests: async () => {
+    const res = await publicSpaceAPI.getFriendRequests();
+    return {
+      ...res,
+      count: res.outgoingCount || (res.outgoing ? res.outgoing.length : 0),
+      requests: res.outgoing || []
+    };
+  },
   getBlockedUsers: () => Promise.resolve({ success: true, count: 0, blockedUsers: [] }),
 
   // Follow Operations

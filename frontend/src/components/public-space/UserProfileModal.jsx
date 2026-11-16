@@ -76,8 +76,11 @@ export const UserProfileModal = ({
           return;
         }
 
-        const isPending = (sentRes.requests || []).some(
-          (r) => String(r.recipient?._id || r.recipient) === String(userId)
+        const isPending = (sentRes.requests || sentRes.outgoing || []).some(
+          (r) => {
+            const targetId = r.recipient?._id || r.recipient?.id || r.recipient || r.user?._id || r.user?.id || r.user;
+            return String(targetId) === String(userId);
+          }
         );
         if (isPending) {
           setFriendStatus('pending');
