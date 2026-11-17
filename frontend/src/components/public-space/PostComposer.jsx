@@ -2,7 +2,8 @@ import React, { useState, useRef } from 'react';
 import { Image, Video, Globe, Users, Lock, Send, X, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { publicSpaceAPI } from '../../services/api';
 
-export const PostComposer = ({ user, quota, onPostCreated, showToast }) => {
+export const PostComposer = ({ user, quota, postingQuota, onPostCreated, showToast }) => {
+  const currentQuota = quota || postingQuota;
   const [content, setContent] = useState('');
   const [privacy, setPrivacy] = useState('PUBLIC');
   const [mediaType, setMediaType] = useState('NONE');
@@ -21,9 +22,20 @@ export const PostComposer = ({ user, quota, onPostCreated, showToast }) => {
   const uniqueMentions = Array.from(new Set(mentionMatches));
 
   // Determine posting eligibility from quota
-  const friendCount = quota?.friendCount ?? 0;
-  const canPost = quota?.canPost ?? true;
-  const isZeroFriends = friendCount === 0;
+  const friendCount = currentQuota ? (currentQuota.acceptedFriendsCount ?? currentQuota.friendCount ?? 0) : null;
+  const isUnlimited = Boolean(
+    currentQuota?.unlimited ||
+    currentQuota?.dailyQuota === Infinity ||
+    currentQuota?.dailyQuota === null ||
+    currentQuota?.dailyLimit === 'Unlimited' ||
+    currentQuota?.remainingToday === 'Unlimited'
+  );
+  const remainingPosts = currentQuota ? (currentQuota.remainingToday ?? currentQuota.remaining ?? 0) : null;
+  const dailyLimit = currentQuota ? (currentQuota.dailyLimit ?? currentQuota.dailyQuota ?? 0) : null;
+  const isZeroFriends = currentQuota !== null && friendCount === 0;
+  const canPost = currentQuota
+    ? (currentQuota.canPost ?? (isUnlimited || (remainingPosts !== null && remainingPosts > 0)))
+    : true;
 
   // Handle Image Selection
   const handleImageSelect = (e) => {
@@ -309,9 +321,11 @@ export const PostComposer = ({ user, quota, onPostCreated, showToast }) => {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          {quota && (
+          {currentQuota && (
             <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              {quota.dailyQuota === Infinity ? 'Unlimited posts' : `${quota.remaining ?? 0} post(s) left today`}
+              {isUnlimited
+                ? 'Unlimited posts'
+                : `${remainingPosts ?? 0} / ${dailyLimit ?? 0} left today`}
             </span>
           )}
 

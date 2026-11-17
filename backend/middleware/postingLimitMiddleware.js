@@ -49,14 +49,19 @@ async function getUserPostingQuota(userId, referenceDate = new Date()) {
     createdAt: { $gte: startOfDay, $lte: endOfDay }
   });
 
-  const remaining = dailyQuota === Infinity ? Infinity : Math.max(0, dailyQuota - postsToday);
-  const canPost = dailyQuota > postsToday;
+  const isUnlimited = dailyQuota === Infinity;
+  const remaining = isUnlimited ? Infinity : Math.max(0, dailyQuota - postsToday);
+  const canPost = isUnlimited || dailyQuota > postsToday;
 
   return {
     friendCount,
+    acceptedFriendsCount: friendCount,
     dailyQuota,
+    dailyLimit: isUnlimited ? 'Unlimited' : dailyQuota,
     postsToday,
     remaining,
+    remainingToday: isUnlimited ? 'Unlimited' : remaining,
+    unlimited: isUnlimited,
     canPost,
     calendarDate: startOfDay.toISOString().split('T')[0]
   };
@@ -83,8 +88,12 @@ const checkPostingLimit = async (req, res, next) => {
           code: 'POSTING_QUOTA_ZERO_FRIENDS',
           message: 'You need at least 1 accepted friend to create posts. Add friends in Public Space to unlock posting permissions.',
           quota: 0,
+          dailyLimit: 0,
+          remaining: 0,
+          remainingToday: 0,
           postsToday: quotaInfo.postsToday,
-          friendCount: quotaInfo.friendCount
+          friendCount: quotaInfo.friendCount,
+          acceptedFriendsCount: quotaInfo.friendCount
         });
       }
 
@@ -93,8 +102,12 @@ const checkPostingLimit = async (req, res, next) => {
         code: 'POSTING_QUOTA_EXCEEDED',
         message: `Daily posting limit reached (${quotaInfo.postsToday}/${quotaInfo.dailyQuota} posts for today based on ${quotaInfo.friendCount} accepted friend(s)). Connect with more friends to unlock higher posting limits.`,
         quota: quotaInfo.dailyQuota,
+        dailyLimit: quotaInfo.dailyQuota,
+        remaining: 0,
+        remainingToday: 0,
         postsToday: quotaInfo.postsToday,
-        friendCount: quotaInfo.friendCount
+        friendCount: quotaInfo.friendCount,
+        acceptedFriendsCount: quotaInfo.friendCount
       });
     }
 

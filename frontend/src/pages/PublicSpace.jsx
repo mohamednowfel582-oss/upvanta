@@ -314,6 +314,7 @@ export const PublicSpace = () => {
               {/* Post Composer (Only shown on feeds if authenticated) */}
               {isAuthenticated && activeTab !== 'saved' && (
                 <PostComposer
+                  quota={postingQuota}
                   postingQuota={postingQuota}
                   onPostCreated={handlePostCreated}
                   showToast={showToast}

@@ -113,16 +113,22 @@ export const SidebarNav = ({
               color: 'var(--text-primary)'
             }}
           >
-            {postingQuota.unlimited
+            {postingQuota.unlimited ||
+            postingQuota.dailyQuota === Infinity ||
+            postingQuota.dailyQuota === null ||
+            postingQuota.dailyLimit === 'Unlimited' ||
+            postingQuota.remainingToday === 'Unlimited'
               ? 'Unlimited Posts'
-              : `${postingQuota.remainingToday ?? 0} / ${postingQuota.dailyLimit ?? 0} left today`}
+              : `${postingQuota.remainingToday ?? postingQuota.remaining ?? 0} / ${
+                  postingQuota.dailyLimit ?? postingQuota.dailyQuota ?? 0
+                } left today`}
           </div>
 
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-            {postingQuota.acceptedFriendsCount === 0
+            {(postingQuota.acceptedFriendsCount ?? postingQuota.friendCount ?? 0) === 0
               ? 'Connect with 1 friend to unlock daily posting'
-              : `${postingQuota.acceptedFriendsCount} active friend${
-                  postingQuota.acceptedFriendsCount === 1 ? '' : 's'
+              : `${postingQuota.acceptedFriendsCount ?? postingQuota.friendCount ?? 0} active friend${
+                  (postingQuota.acceptedFriendsCount ?? postingQuota.friendCount ?? 0) === 1 ? '' : 's'
                 }`}
           </div>
         </div>
