@@ -45,21 +45,14 @@ app.use((err, req, res, next) => {
 
 // MongoDB Connection & Graceful Startup
 const PORT = process.env.PORT || 5000;
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/vylo';
+const { connectDB } = require('./config/db');
 
 async function startServer() {
   if (process.env.NODE_ENV === 'test') {
     return;
   }
 
-  try {
-    await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 2500 });
-    console.log('MongoDB connected successfully');
-  } catch (err) {
-    console.warn(`[VYLO] MongoDB connection failed (${err.message}). Activating in-memory mock database store for seamless local execution.`);
-    const { setupMockMongoose } = require('./tests/mockDb');
-    setupMockMongoose();
-  }
+  await connectDB();
 
   // Seed default test user if needed
   try {

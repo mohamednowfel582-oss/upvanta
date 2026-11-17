@@ -148,6 +148,26 @@ exports.getPostById = async (req, res) => {
       }
     }
 
+    // Attach originalPost details if this is a quote/shared post
+    if (post.originalPostId && !post.originalPost) {
+      const orig = await Post.findById(post.originalPostId);
+      if (orig) {
+        const origAuthor = await User.findById(orig.author);
+        post.originalPost = {
+          _id: orig._id,
+          content: orig.content,
+          mediaType: orig.mediaType,
+          mediaUrls: orig.mediaUrls,
+          author: origAuthor ? {
+            _id: origAuthor._id,
+            name: origAuthor.fullName || origAuthor.name || 'Community Member',
+            channelName: origAuthor.channelName || `@${(origAuthor.fullName || origAuthor.name || 'creator').toLowerCase().replace(/\s+/g, '')}`,
+            avatar: origAuthor.avatar || 'default.png'
+          } : { name: 'Community Member', avatar: 'default.png' }
+        };
+      }
+    }
+
     return res.status(200).json({
       success: true,
       post,

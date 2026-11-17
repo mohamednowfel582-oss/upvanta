@@ -34,6 +34,26 @@ async function enrichPosts(posts, currentUserId, forceAllSaved = false) {
         }
       }
     }
+
+    if (obj.originalPostId && !obj.originalPost) {
+      const orig = await Post.findById(obj.originalPostId);
+      if (orig) {
+        const origAuthor = await User.findById(orig.author);
+        obj.originalPost = {
+          _id: orig._id,
+          content: orig.content,
+          mediaType: orig.mediaType,
+          mediaUrls: orig.mediaUrls,
+          author: origAuthor ? {
+            _id: origAuthor._id,
+            name: origAuthor.fullName || origAuthor.name || 'Community Member',
+            channelName: origAuthor.channelName || `@${(origAuthor.fullName || origAuthor.name || 'creator').toLowerCase().replace(/\s+/g, '')}`,
+            avatar: origAuthor.avatar || 'default.png'
+          } : { name: 'Community Member', avatar: 'default.png' }
+        };
+      }
+    }
+
     enriched.push(obj);
   }
   return enriched;
@@ -255,13 +275,20 @@ exports.getSavedPostsFeed = async (req, res) => {
     if (Post.find) {
       const q = Post.find(query);
       if (q.sort) q.sort({ createdAt: -1 });
-      if (q.skip) q.skip(skip);
-      if (q.limit) q.limit(limit);
       posts = await q;
     }
 
-    const total = await Post.countDocuments(query);
-    const enrichedPosts = await enrichPosts(posts, currentUserId, true);
+    const { canUserViewPost } = require('../utils/postSecurity');
+    const authorizedPosts = [];
+    for (const p of posts) {
+      if (await canUserViewPost(p, currentUserId)) {
+        authorizedPosts.push(p);
+      }
+    }
+
+    const total = authorizedPosts.length;
+    const paginatedPosts = authorizedPosts.slice(skip, skip + limit);
+    const enrichedPosts = await enrichPosts(paginatedPosts, currentUserId, true);
 
     return res.status(200).json({
       success: true,

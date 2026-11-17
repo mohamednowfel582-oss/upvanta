@@ -296,6 +296,26 @@ export const PostCard = ({
       {/* Post Content Body */}
       <div className="ps-post-content">{renderRichContent(post.content)}</div>
 
+      {/* Embedded Quote Repost Preview */}
+      {post.originalPost && (
+        <div className="ps-shared-quote-box" style={{ margin: '8px 0 12px 0' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+            <div className="ps-avatar-circle small" style={{ width: 24, height: 24, fontSize: '0.75rem' }}>
+              {(post.originalPost.author?.name || 'U')[0]?.toUpperCase()}
+            </div>
+            <span style={{ fontWeight: 600, fontSize: '0.86rem' }}>
+              {post.originalPost.author?.name || 'Community Member'}
+            </span>
+            <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+              {post.originalPost.author?.channelName || ''}
+            </span>
+          </div>
+          <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.45, margin: 0 }}>
+            {post.originalPost.content}
+          </p>
+        </div>
+      )}
+
       {/* Post Media Gallery */}
       {Array.isArray(post.mediaUrls) && post.mediaUrls.length > 0 && (
         <div className="ps-post-media-gallery">

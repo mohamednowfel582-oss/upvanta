@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const bcrypt = require('bcryptjs');
 
 class MockDatabase {
@@ -12,6 +14,7 @@ class MockDatabase {
     this.notifications = [];
     this.reports = [];
     this.idCounter = 1;
+    this._suppressDiskSync = false;
   }
 
   generateId() {
@@ -30,6 +33,162 @@ class MockDatabase {
     this.notifications = [];
     this.reports = [];
     this.idCounter = 1;
+  }
+
+  saveToDisk() {
+    if (this._suppressDiskSync || process.env.NODE_ENV === 'test') {
+      return;
+    }
+    try {
+      const dataDir = path.join(__dirname, '../data');
+      if (!fs.existsSync(dataDir)) {
+        fs.mkdirSync(dataDir, { recursive: true });
+      }
+      const filePath = path.join(dataDir, 'mock-db-store.json');
+      const payload = {
+        users: this.users,
+        otps: this.otps,
+        histories: this.histories,
+        posts: this.posts,
+        comments: this.comments,
+        friendships: this.friendships,
+        follows: this.follows,
+        notifications: this.notifications,
+        reports: this.reports,
+        idCounter: this.idCounter
+      };
+      fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), 'utf8');
+    } catch (e) {
+      // non-fatal
+    }
+  }
+
+  loadFromDisk() {
+    try {
+      const filePath = path.join(__dirname, '../data/mock-db-store.json');
+      if (fs.existsSync(filePath)) {
+        const raw = fs.readFileSync(filePath, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.users)) this.users = parsed.users;
+        if (Array.isArray(parsed.otps)) this.otps = parsed.otps;
+        if (Array.isArray(parsed.histories)) this.histories = parsed.histories;
+        if (Array.isArray(parsed.posts)) this.posts = parsed.posts;
+        if (Array.isArray(parsed.comments)) this.comments = parsed.comments;
+        if (Array.isArray(parsed.friendships)) this.friendships = parsed.friendships;
+        if (Array.isArray(parsed.follows)) this.follows = parsed.follows;
+        if (Array.isArray(parsed.notifications)) this.notifications = parsed.notifications;
+        if (Array.isArray(parsed.reports)) this.reports = parsed.reports;
+        if (typeof parsed.idCounter === 'number') this.idCounter = parsed.idCounter;
+        this.rehydrateDatesAndMethods();
+      }
+    } catch (e) {
+      // non-fatal
+    }
+  }
+
+  rehydrateDatesAndMethods() {
+    const parseDateField = (item, field) => {
+      if (item && item[field] && typeof item[field] === 'string') {
+        item[field] = new Date(item[field]);
+      }
+    };
+
+    const rehydrateCollection = (arr, dateFields) => {
+      if (!Array.isArray(arr)) return;
+      for (const item of arr) {
+        for (const f of dateFields) {
+          parseDateField(item, f);
+        }
+      }
+    };
+
+    rehydrateCollection(this.users, ['createdAt', 'updatedAt']);
+    rehydrateCollection(this.otps, ['expiresAt', 'createdAt', 'updatedAt']);
+    rehydrateCollection(this.histories, ['createdAt', 'updatedAt']);
+    rehydrateCollection(this.posts, ['createdAt', 'updatedAt', 'editedAt']);
+    rehydrateCollection(this.comments, ['createdAt', 'updatedAt', 'editedAt']);
+    rehydrateCollection(this.friendships, ['createdAt', 'updatedAt']);
+    rehydrateCollection(this.follows, ['createdAt', 'updatedAt']);
+    rehydrateCollection(this.notifications, ['createdAt', 'updatedAt']);
+    rehydrateCollection(this.reports, ['createdAt', 'updatedAt', 'reviewedAt']);
+
+    this.users.forEach((u) => this.attachUserMethods(u));
+    this.posts.forEach((p) => this.attachPostMethods(p));
+    this.comments.forEach((c) => this.attachCommentMethods(c));
+    this.friendships.forEach((f) => this.attachFriendshipMethods(f));
+  }
+
+  attachUserMethods(user) {
+    if (!user) return user;
+    const self = this;
+    if (!user.comparePassword) {
+      user.comparePassword = async function (entered) {
+        if (!this.password) return false;
+        if (!this.password.startsWith('$2')) {
+          return entered === this.password;
+        }
+        return await bcrypt.compare(entered, this.password);
+      };
+    }
+    if (!user.save) {
+      user.save = async function () {
+        if (this.password && !this.password.startsWith('$2')) {
+          const salt = await bcrypt.genSalt(10);
+          this.password = await bcrypt.hash(this.password, salt);
+        }
+        this.updatedAt = new Date();
+        self.saveToDisk();
+        return this;
+      };
+    }
+    if (!user.savedPosts) {
+      user.savedPosts = [];
+    }
+    return user;
+  }
+
+  attachPostMethods(post) {
+    if (!post) return post;
+    const self = this;
+    if (!post.save) {
+      post.save = async function () {
+        this.updatedAt = new Date();
+        self.saveToDisk();
+        return this;
+      };
+    }
+    if (!post.toObject) {
+      post.toObject = function () {
+        return { ...this };
+      };
+    }
+    return post;
+  }
+
+  attachCommentMethods(c) {
+    if (!c) return c;
+    const self = this;
+    if (!c.save) {
+      c.save = async function () {
+        this.updatedAt = new Date();
+        self.saveToDisk();
+        return this;
+      };
+    }
+    return c;
+  }
+
+  attachFriendshipMethods(f) {
+    if (!f) return f;
+    const self = this;
+    if (!f.save) {
+      f.save = async function () {
+        this.updatedAt = new Date();
+        self.saveToDisk();
+        return this;
+      };
+    }
+    return f;
   }
 }
 
@@ -101,6 +260,10 @@ function makeChainableQuery(getItems) {
 }
 
 function setupMockMongoose() {
+  if (process.env.NODE_ENV !== 'test') {
+    db.loadFromDisk();
+  }
+
   const User = require('../models/User');
   const PasswordResetOTP = require('../models/PasswordResetOTP');
   const PasswordResetHistory = require('../models/PasswordResetHistory');
@@ -137,10 +300,13 @@ function setupMockMongoose() {
           const salt = await bcrypt.genSalt(10);
           this.password = await bcrypt.hash(this.password, salt);
         }
+        this.updatedAt = new Date();
+        db.saveToDisk();
         return this;
       }
     };
     db.users.push(user);
+    db.saveToDisk();
     return user;
   };
 
@@ -205,6 +371,7 @@ function setupMockMongoose() {
       if (update.savedPosts) user.savedPosts = update.savedPosts;
       if (update.bio !== undefined) user.bio = update.bio;
       user.updatedAt = new Date();
+      db.saveToDisk();
     }
     return user;
   };
@@ -417,9 +584,14 @@ function setupMockMongoose() {
       acceptedAt: doc.status === 'ACCEPTED' ? (doc.acceptedAt || new Date()) : null,
       createdAt: new Date(),
       updatedAt: new Date(),
-      save: async function () { return this; }
+      save: async function () {
+        this.updatedAt = new Date();
+        db.saveToDisk();
+        return this;
+      }
     };
     db.friendships.push(record);
+    db.saveToDisk();
     return record;
   };
 
@@ -490,6 +662,7 @@ function setupMockMongoose() {
       if (update.status) record.status = update.status;
       if (update.acceptedAt) record.acceptedAt = update.acceptedAt;
       record.updatedAt = new Date();
+      db.saveToDisk();
     }
     return record;
   };
@@ -497,7 +670,9 @@ function setupMockMongoose() {
   Friendship.findByIdAndDelete = async function (id) {
     const index = db.friendships.findIndex((item) => item._id.toString() === id.toString());
     if (index > -1) {
-      return db.friendships.splice(index, 1)[0];
+      const deleted = db.friendships.splice(index, 1)[0];
+      db.saveToDisk();
+      return deleted;
     }
     return null;
   };
@@ -625,9 +800,17 @@ function setupMockMongoose() {
       idempotencyKey: doc.idempotencyKey || null,
       createdAt: doc.createdAt || new Date(),
       updatedAt: doc.updatedAt || new Date(),
-      save: async function () { return this; }
+      save: async function () {
+        this.updatedAt = new Date();
+        db.saveToDisk();
+        return this;
+      },
+      toObject: function () {
+        return { ...this };
+      }
     };
     db.posts.push(record);
+    db.saveToDisk();
     return record;
   };
 
@@ -738,6 +921,7 @@ function setupMockMongoose() {
         }
       }
       record.updatedAt = new Date();
+      db.saveToDisk();
     }
     return record;
   };
@@ -745,7 +929,9 @@ function setupMockMongoose() {
   Post.findByIdAndDelete = async function (id) {
     const index = db.posts.findIndex((item) => item._id.toString() === id.toString());
     if (index > -1) {
-      return db.posts.splice(index, 1)[0];
+      const deleted = db.posts.splice(index, 1)[0];
+      db.saveToDisk();
+      return deleted;
     }
     return null;
   };
@@ -768,6 +954,7 @@ function setupMockMongoose() {
       createdAt: new Date()
     };
     db.follows.push(record);
+    db.saveToDisk();
     return record;
   };
 
@@ -796,7 +983,9 @@ function setupMockMongoose() {
   Follow.findByIdAndDelete = async function (id) {
     const index = db.follows.findIndex((item) => item._id.toString() === id.toString());
     if (index > -1) {
-      return db.follows.splice(index, 1)[0];
+      const deleted = db.follows.splice(index, 1)[0];
+      db.saveToDisk();
+      return deleted;
     }
     return null;
   };
@@ -804,6 +993,7 @@ function setupMockMongoose() {
   Follow.deleteMany = async function (query = {}) {
     if (!query || Object.keys(query).length === 0) {
       db.follows = [];
+      db.saveToDisk();
       return { acknowledged: true };
     }
     db.follows = db.follows.filter((item) => {
@@ -823,6 +1013,7 @@ function setupMockMongoose() {
       }
       return true;
     });
+    db.saveToDisk();
     return { acknowledged: true };
   };
 
@@ -840,6 +1031,7 @@ function setupMockMongoose() {
       updatedAt: new Date()
     };
     db.reports.push(record);
+    db.saveToDisk();
     return record;
   };
 
@@ -901,9 +1093,14 @@ function setupMockMongoose() {
       isRead: doc.isRead || false,
       createdAt: new Date(),
       updatedAt: new Date(),
-      save: async function () { return this; }
+      save: async function () {
+        this.updatedAt = new Date();
+        db.saveToDisk();
+        return this;
+      }
     };
     db.notifications.push(record);
+    db.saveToDisk();
     return record;
   };
 
@@ -948,6 +1145,7 @@ function setupMockMongoose() {
     if (record) {
       if (update.isRead !== undefined) record.isRead = update.isRead;
       record.updatedAt = new Date();
+      db.saveToDisk();
     }
     return record;
   };
@@ -960,18 +1158,21 @@ function setupMockMongoose() {
         }
       }
     });
+    db.saveToDisk();
     return { acknowledged: true };
   };
 
   Notification.deleteMany = async function (filter = {}) {
     if (!filter || Object.keys(filter).length === 0) {
       db.notifications = [];
+      db.saveToDisk();
       return { acknowledged: true };
     }
     db.notifications = db.notifications.filter((item) => {
       if (filter.entityId && item.entityId && item.entityId.toString() === filter.entityId.toString()) return false;
       return true;
     });
+    db.saveToDisk();
     return { acknowledged: true };
   };
 
@@ -991,9 +1192,14 @@ function setupMockMongoose() {
       editedAt: doc.editedAt || null,
       createdAt: new Date(),
       updatedAt: new Date(),
-      save: async function () { return this; }
+      save: async function () {
+        this.updatedAt = new Date();
+        db.saveToDisk();
+        return this;
+      }
     };
     db.comments.push(record);
+    db.saveToDisk();
     return record;
   };
 
@@ -1031,7 +1237,9 @@ function setupMockMongoose() {
   PostComment.findByIdAndDelete = async function (id) {
     const index = db.comments.findIndex((item) => item._id.toString() === id.toString());
     if (index > -1) {
-      return db.comments.splice(index, 1)[0];
+      const deleted = db.comments.splice(index, 1)[0];
+      db.saveToDisk();
+      return deleted;
     }
     return null;
   };
