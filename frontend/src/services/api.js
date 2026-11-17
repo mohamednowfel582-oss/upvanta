@@ -86,6 +86,12 @@ export const authAPI = {
     });
   },
 
+  devResetPassword: (identifier, newPassword = 'Password123') =>
+    request('/auth/dev-reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ identifier, newPassword })
+    }),
+
   // Module 2: Forgot Password & OTP
   requestPasswordResetOTP: (identifier, resetMethod = 'EMAIL') => {
     const payload = typeof identifier === 'object' && identifier !== null

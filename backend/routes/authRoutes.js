@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 
-const { register, login, getMe, changePassword } = require('../controllers/authController');
+const { register, login, getMe, changePassword, devResetPassword } = require('../controllers/authController');
 const {
   requestPasswordResetOTP,
   verifyOTPAndResetPassword,
@@ -22,9 +22,10 @@ router.post('/forgot-password/request', forgotPasswordLimiter, requestPasswordRe
 router.post('/forgot-password/verify', verifyOTPLimiter, verifyOTPAndResetPassword);
 router.get('/forgot-password/history', protect, getPasswordResetHistory);
 
-// Dev Mode Delivery Helper (for local frontend verification)
+// Dev Mode Delivery & Testing Helpers (for local frontend verification)
 const { getTestDeliveryInbox } = require('../services/deliveryService');
 if (process.env.NODE_ENV !== 'production') {
+  router.post('/dev-reset-password', devResetPassword);
   router.get('/dev-inbox', (req, res) => {
     res.json({
       success: true,

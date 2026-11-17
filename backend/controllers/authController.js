@@ -86,9 +86,33 @@ exports.login = async (req, res) => {
     }
 
     const cleanIdentifier = identifier.trim();
-    const query = cleanIdentifier.includes('@')
-      ? { email: cleanIdentifier.toLowerCase() }
-      : { mobile: cleanIdentifier };
+    let query;
+
+    if (cleanIdentifier.includes('@') && cleanIdentifier.includes('.')) {
+      const lower = cleanIdentifier.toLowerCase();
+      const vyloVariant = lower.replace(/@gmail\.com$/, '@vylo.com');
+      query = {
+        $or: [
+          { email: lower },
+          { email: vyloVariant }
+        ]
+      };
+    } else if (/^\+?[0-9\s-]{7,15}$/.test(cleanIdentifier)) {
+      query = { mobile: cleanIdentifier };
+    } else {
+      const lower = cleanIdentifier.toLowerCase();
+      const withAt = lower.startsWith('@') ? lower : `@${lower}`;
+      const withoutAt = lower.startsWith('@') ? lower.slice(1) : lower;
+      query = {
+        $or: [
+          { email: lower },
+          { email: `${withoutAt}@vylo.com` },
+          { channelName: withAt },
+          { channelName: withoutAt },
+          { mobile: cleanIdentifier }
+        ]
+      };
+    }
 
     const user = await User.findOne(query).select('+password');
     if (!user) {
@@ -192,6 +216,75 @@ exports.changePassword = async (req, res) => {
       success: false,
       message: 'Password change failed.',
       error: error.message
+    });
+  }
+};
+
+// @desc    Secure Dev-Only helper to reset test account passwords
+// @route   POST /api/auth/dev-reset-password
+exports.devResetPassword = async (req, res) => {
+  try {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({ success: false, message: 'Forbidden in production.' });
+    }
+
+    const identifier = req.body && (req.body.identifier || req.body.email || req.body.userId);
+    const newPassword = (req.body && req.body.newPassword) || 'Password123';
+
+    if (!identifier) {
+      return res.status(400).json({
+        success: false,
+        message: 'Identifier (email, mobile, or userId) is required.'
+      });
+    }
+
+    const cleanIdentifier = String(identifier).trim();
+    let query;
+    if (cleanIdentifier.includes('@')) {
+      const lower = cleanIdentifier.toLowerCase();
+      query = { $or: [{ email: lower }, { email: lower.replace(/@gmail\.com$/, '@vylo.com') }] };
+    } else if (cleanIdentifier.startsWith('507f1f77bcf86cd7')) {
+      query = { _id: cleanIdentifier };
+    } else {
+      query = { $or: [{ mobile: cleanIdentifier }, { channelName: cleanIdentifier }, { channelName: `@${cleanIdentifier}` }] };
+    }
+
+    const user = await User.findOne(query);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User account not found.'
+      });
+    }
+
+    // Hash development password securely with bcrypt
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(newPassword, salt);
+
+    if (User.findByIdAndUpdate) {
+      await User.findByIdAndUpdate(user._id, {
+        password: hashedPassword,
+        mustChangePassword: false
+      });
+    } else {
+      user.password = hashedPassword;
+      user.mustChangePassword = false;
+      await user.save?.();
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Development password reset successfully. You can now log in with the development password.',
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email
+      }
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to reset development password.'
     });
   }
 };

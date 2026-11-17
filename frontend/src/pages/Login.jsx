@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2, Play } from 'lucide-react';
 import { Link, useNavigate } from '../Router';
 import { useAuth } from '../context/AuthContext';
+import { authAPI } from '../services/api';
 import { Alert } from '../components/Alert';
 
 export const Login = () => {
@@ -46,6 +47,21 @@ export const Login = () => {
       }
     } catch (err) {
       setError(err.message || 'Login failed. Please check your credentials.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDevResetMohamed = async () => {
+    try {
+      setLoading(true);
+      await authAPI.devResetPassword('mohamednowfel582@vylo.com', 'Password123');
+      setIdentifier('mohamednowfel582@vylo.com');
+      setPassword('Password123');
+      setInfo("Mohamed's password has been reset to Password123. Click Sign In to continue.");
+      setError('');
+    } catch (err) {
+      setError(err.message || 'Failed to reset development password.');
     } finally {
       setLoading(false);
     }
@@ -163,6 +179,45 @@ export const Login = () => {
             Create Account
           </Link>
         </div>
+
+        {/* Development Helper Box */}
+        {(import.meta.env.DEV || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && (
+          <div
+            style={{
+              marginTop: 20,
+              padding: '12px 14px',
+              borderRadius: 10,
+              background: 'var(--bg-elevated)',
+              border: '1px dashed var(--border-color)',
+              fontSize: '0.8rem',
+              color: 'var(--text-muted)',
+              textAlign: 'left'
+            }}
+          >
+            <div style={{ fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4 }}>
+              🛠️ Local Development Accounts
+            </div>
+            <div>• Alex Johnson: <code>alex@vylo.com</code> (Password: <code>Password123</code>)</div>
+            <div>• Mohamed Nowfel: <code>mohamednowfel582@vylo.com</code> (Password: <code>Password123</code>)</div>
+            <button
+              type="button"
+              onClick={handleDevResetMohamed}
+              disabled={loading}
+              style={{
+                marginTop: 8,
+                background: 'rgba(255,255,255,0.06)',
+                border: '1px solid var(--border-color)',
+                color: 'var(--text-primary)',
+                padding: '4px 10px',
+                borderRadius: 6,
+                fontSize: '0.75rem',
+                cursor: 'pointer'
+              }}
+            >
+              Reset Mohamed's Password to Password123
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

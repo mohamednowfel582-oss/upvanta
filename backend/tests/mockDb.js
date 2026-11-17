@@ -126,6 +126,10 @@ function setupMockMongoose() {
       createdAt: new Date(),
       updatedAt: new Date(),
       comparePassword: async function (entered) {
+        if (!this.password) return false;
+        if (!this.password.startsWith('$2')) {
+          return entered === this.password;
+        }
         return await bcrypt.compare(entered, this.password);
       },
       save: async function () {
@@ -149,6 +153,19 @@ function setupMockMongoose() {
         found = db.users.find((u) => u.email === query.email.toLowerCase());
       } else if (query.mobile) {
         found = db.users.find((u) => u.mobile === query.mobile);
+      } else if (query.channelName) {
+        const targetChannel = query.channelName.toLowerCase();
+        found = db.users.find((u) => (u.channelName || '').toLowerCase() === targetChannel);
+      } else if (query.$or && Array.isArray(query.$or)) {
+        found = db.users.find((u) => {
+          return query.$or.some((cond) => {
+            if (cond._id && u._id.toString() === cond._id.toString()) return true;
+            if (cond.email && u.email === cond.email.toLowerCase()) return true;
+            if (cond.mobile && u.mobile === cond.mobile) return true;
+            if (cond.channelName && (u.channelName || '').toLowerCase() === cond.channelName.toLowerCase()) return true;
+            return false;
+          });
+        });
       }
       return found || null;
     };
@@ -175,7 +192,14 @@ function setupMockMongoose() {
   User.findByIdAndUpdate = async function (id, update) {
     const user = db.users.find((u) => u._id.toString() === id.toString());
     if (user) {
-      if (update.password) user.password = update.password;
+      if (update.password) {
+        let hashed = update.password;
+        if (!hashed.startsWith('$2')) {
+          const salt = await bcrypt.genSalt(10);
+          hashed = await bcrypt.hash(update.password, salt);
+        }
+        user.password = hashed;
+      }
       if (update.mustChangePassword !== undefined) user.mustChangePassword = update.mustChangePassword;
       if (update.lastPasswordResetRequestAt) user.lastPasswordResetRequestAt = update.lastPasswordResetRequestAt;
       if (update.savedPosts) user.savedPosts = update.savedPosts;
