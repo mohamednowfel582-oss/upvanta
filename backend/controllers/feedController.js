@@ -4,6 +4,42 @@ const Follow = require('../models/Follow');
 const User = require('../models/User');
 
 /**
+ * Helper to enrich posts with isSaved flag and authorDetails
+ */
+async function enrichPosts(posts, currentUserId, forceAllSaved = false) {
+  let savedIds = [];
+  if (currentUserId && !forceAllSaved) {
+    const user = await User.findById(currentUserId);
+    savedIds = (user && Array.isArray(user.savedPosts) ? user.savedPosts.map((id) => id.toString()) : []);
+  }
+
+  const enriched = [];
+  for (const p of posts) {
+    const obj = p.toObject ? p.toObject() : { ...p };
+    const postIdStr = (p._id || p.id).toString();
+    obj.isSaved = forceAllSaved ? true : savedIds.includes(postIdStr);
+
+    if (!obj.authorDetails) {
+      const authorId = obj.author ? (obj.author._id || obj.author) : null;
+      if (authorId) {
+        const u = await User.findById(authorId);
+        if (u) {
+          obj.authorDetails = {
+            _id: u._id,
+            id: u._id,
+            name: u.fullName || u.name || 'Community Member',
+            channelName: u.channelName || `@${(u.fullName || u.name || 'creator').toLowerCase().replace(/\s+/g, '')}`,
+            avatar: u.avatar || 'default.png'
+          };
+        }
+      }
+    }
+    enriched.push(obj);
+  }
+  return enriched;
+}
+
+/**
  * 1. Personalized "For You" Feed
  * Prioritizes friends' posts, active trending discussions, and recent public posts.
  * Never leaks private or unauthorized friends-only content.
@@ -85,14 +121,15 @@ exports.getForYouFeed = async (req, res) => {
 
     const total = scoredPosts.length;
     const paginatedPosts = scoredPosts.slice(skip, skip + limit).map((sp) => sp.post);
+    const enrichedPosts = await enrichPosts(paginatedPosts, currentUserId);
 
     return res.status(200).json({
       success: true,
-      count: paginatedPosts.length,
+      count: enrichedPosts.length,
       total,
       page,
       pages: Math.ceil(total / limit) || 1,
-      posts: paginatedPosts
+      posts: enrichedPosts
     });
   } catch (error) {
     console.error('Error fetching For You feed:', error);
@@ -165,14 +202,15 @@ exports.getFriendsAndFollowingFeed = async (req, res) => {
     }
 
     const total = await Post.countDocuments(query);
+    const enrichedPosts = await enrichPosts(posts, currentUserId, false);
 
     return res.status(200).json({
       success: true,
-      count: posts.length,
+      count: enrichedPosts.length,
       total,
       page,
       pages: Math.ceil(total / limit) || 1,
-      posts
+      posts: enrichedPosts
     });
   } catch (error) {
     console.error('Error fetching Friends & Following feed:', error);
@@ -192,6 +230,7 @@ exports.getSavedPostsFeed = async (req, res) => {
     const page = parseInt(req.query.page, 10) || 1;
     const limit = parseInt(req.query.limit, 10) || 10;
     const skip = (page - 1) * limit;
+    const currentUserId = req.user._id.toString();
 
     const user = await User.findById(req.user._id);
     const savedIds = (user && user.savedPosts) || [];
@@ -222,14 +261,15 @@ exports.getSavedPostsFeed = async (req, res) => {
     }
 
     const total = await Post.countDocuments(query);
+    const enrichedPosts = await enrichPosts(posts, currentUserId, true);
 
     return res.status(200).json({
       success: true,
-      count: posts.length,
+      count: enrichedPosts.length,
       total,
       page,
       pages: Math.ceil(total / limit) || 1,
-      posts
+      posts: enrichedPosts
     });
   } catch (error) {
     console.error('Error fetching saved posts feed:', error);

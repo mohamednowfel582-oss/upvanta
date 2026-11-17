@@ -131,6 +131,23 @@ exports.getPostById = async (req, res) => {
         : false;
     }
 
+    // Attach authorDetails if not already present
+    if (!post.authorDetails) {
+      const authorId = post.author ? (post.author._id || post.author) : null;
+      if (authorId) {
+        const authorUser = await User.findById(authorId);
+        if (authorUser) {
+          post.authorDetails = {
+            _id: authorUser._id,
+            id: authorUser._id,
+            name: authorUser.fullName || authorUser.name || 'Community Member',
+            channelName: authorUser.channelName || `@${(authorUser.fullName || authorUser.name || 'creator').toLowerCase().replace(/\s+/g, '')}`,
+            avatar: authorUser.avatar || 'default.png'
+          };
+        }
+      }
+    }
+
     return res.status(200).json({
       success: true,
       post,
@@ -303,13 +320,37 @@ exports.getUserPosts = async (req, res) => {
 
     const total = await Post.countDocuments(query);
 
+    let savedIds = [];
+    if (currentUserId) {
+      const u = await User.findById(currentUserId);
+      savedIds = (u && Array.isArray(u.savedPosts) ? u.savedPosts.map((id) => id.toString()) : []);
+    }
+
+    const targetAuthorDetails = {
+      _id: targetUser._id,
+      id: targetUser._id,
+      name: targetUser.fullName || targetUser.name || 'Community Member',
+      channelName: targetUser.channelName || `@${(targetUser.fullName || targetUser.name || 'creator').toLowerCase().replace(/\s+/g, '')}`,
+      avatar: targetUser.avatar || 'default.png'
+    };
+
+    const enrichedPosts = posts.map((p) => {
+      const obj = p.toObject ? p.toObject() : { ...p };
+      const postIdStr = (p._id || p.id).toString();
+      obj.isSaved = savedIds.includes(postIdStr);
+      if (!obj.authorDetails) {
+        obj.authorDetails = targetAuthorDetails;
+      }
+      return obj;
+    });
+
     return res.status(200).json({
       success: true,
-      count: posts.length,
+      count: enrichedPosts.length,
       total,
       page,
       pages: Math.ceil(total / limit) || 1,
-      posts
+      posts: enrichedPosts
     });
   } catch (error) {
     console.error('Error fetching user posts:', error);

@@ -1,6 +1,7 @@
 const Post = require('../models/Post');
 const PostComment = require('../models/PostComment');
 const Notification = require('../models/Notification');
+const User = require('../models/User');
 const { canUserViewPost, parseContentTags, resolveMentionedUserIds } = require('../utils/postSecurity');
 
 /**
@@ -168,6 +169,26 @@ exports.addComment = async (req, res) => {
       });
     }
 
+    // Notification to mentioned users in comment
+    if (mentionedUserIds.length > 0) {
+      for (const mentionedId of mentionedUserIds) {
+        if (
+          mentionedId.toString() !== req.user._id.toString() &&
+          mentionedId.toString() !== post.author.toString() &&
+          (!parentComment || mentionedId.toString() !== parentComment.author.toString())
+        ) {
+          await Notification.create({
+            recipient: mentionedId,
+            sender: req.user._id,
+            type: 'POST_MENTION',
+            entityId: post._id,
+            entityModel: 'PostComment',
+            message: `${req.user.name || 'A user'} mentioned you in a comment.`
+          });
+        }
+      }
+    }
+
     return res.status(201).json({
       success: true,
       message: 'Comment added successfully.',
@@ -266,10 +287,31 @@ exports.getPostComments = async (req, res) => {
       comments = await q;
     }
 
+    // Attach populated author details
+    const populatedComments = [];
+    for (const c of comments) {
+      let authorObj = c.author;
+      if (!c.author || typeof c.author !== 'object' || !c.author.name) {
+        const authorUser = await User.findById(c.author);
+        if (authorUser) {
+          authorObj = {
+            _id: authorUser._id,
+            id: authorUser._id,
+            name: authorUser.fullName || authorUser.name || 'Community Member',
+            avatar: authorUser.avatar || 'default.png',
+            channelName: authorUser.channelName || `@${(authorUser.fullName || authorUser.name || 'creator').toLowerCase().replace(/\s+/g, '')}`
+          };
+        }
+      }
+      const commentObj = c.toObject ? c.toObject() : { ...c };
+      commentObj.author = authorObj;
+      populatedComments.push(commentObj);
+    }
+
     return res.status(200).json({
       success: true,
-      count: comments.length,
-      comments
+      count: populatedComments.length,
+      comments: populatedComments
     });
   } catch (error) {
     console.error('Error fetching comments:', error);
@@ -287,7 +329,8 @@ exports.getPostComments = async (req, res) => {
 exports.sharePost = async (req, res) => {
   try {
     const originalPostId = req.params.id;
-    const { commentary = '', privacy = 'PUBLIC' } = req.body;
+    const commentary = (req.body && (req.body.commentary !== undefined ? req.body.commentary : req.body.content)) || '';
+    const privacy = (req.body && req.body.privacy) || 'PUBLIC';
 
     const originalPost = await Post.findById(originalPostId);
     if (!originalPost) {

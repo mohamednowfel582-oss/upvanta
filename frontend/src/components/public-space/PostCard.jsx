@@ -50,12 +50,19 @@ export const PostCard = ({
       if (Array.isArray(post.likes)) {
         setIsLiked(post.likes.some((id) => (id?._id || id)?.toString() === currentUserId));
       }
+      if (post.isSaved !== undefined) {
+        setIsSaved(Boolean(post.isSaved));
+      } else if (Array.isArray(currentUser.savedPosts)) {
+        setIsSaved(currentUser.savedPosts.some((id) => (id?._id || id)?.toString() === post._id?.toString()));
+      }
     }
-  }, [currentUser, post.likes]);
+  }, [currentUser, post.likes, post.isSaved, post._id]);
 
-  const author = post.author || {};
-  const authorId = (author._id || author)?.toString();
+  const author = post.authorDetails || (typeof post.author === 'object' && post.author.name ? post.author : {});
+  const authorId = (post.author?._id || post.author || author._id || author)?.toString();
   const isAuthor = currentUser && authorId === currentUser._id?.toString();
+  const authorName = author.name || (isAuthor ? (currentUser.fullName || currentUser.name) : 'Community Member');
+  const authorChannel = author.channelName || `@creator_${authorId?.slice(-4) || 'user'}`;
 
   // Check 15-minute edit window status
   const createdAtTime = new Date(post.createdAt).getTime();
@@ -194,17 +201,17 @@ export const PostCard = ({
             onClick={() => onUserClick && onUserClick(authorId)}
             style={{ cursor: 'pointer' }}
           >
-            {author.name ? author.name[0].toUpperCase() : 'U'}
+            {authorName ? authorName[0].toUpperCase() : 'U'}
           </div>
           <div className="ps-author-text">
             <span
               className="ps-author-name"
               onClick={() => onUserClick && onUserClick(authorId)}
             >
-              {author.name || 'Community Member'}
+              {authorName}
             </span>
             <div className="ps-post-meta">
-              <span className="ps-author-channel">{author.channelName || `@creator_${authorId?.slice(-4) || 'user'}`}</span>
+              <span className="ps-author-channel">{authorChannel}</span>
               <span>•</span>
               <span>{formatTimeAgo(post.createdAt)}</span>
               <span>•</span>

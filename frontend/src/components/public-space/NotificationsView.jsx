@@ -62,6 +62,7 @@ const getNotificationMeta = (type) => {
         bgColor: 'rgba(56, 189, 248, 0.15)'
       };
     case 'FRIEND_ACCEPT':
+    case 'FRIEND_ACCEPTED':
       return {
         icon: CheckCircle,
         color: '#22c55e',
@@ -137,11 +138,23 @@ export const NotificationsView = ({ onNotificationsUpdated, onSelectPost, onSele
     }
   };
 
-  const handleItemClick = (notif) => {
+  const handleItemClick = async (notif) => {
     handleMarkAsRead(notif);
-    if (notif.post && onSelectPost) {
-      onSelectPost(notif.post);
-    } else if (notif.sender && onSelectUser) {
+    if ((notif.entityModel === 'Post' || notif.post || notif.type?.startsWith('POST_')) && onSelectPost) {
+      const postId = notif.post?._id || notif.post || notif.entityId;
+      if (postId) {
+        try {
+          const res = await publicSpaceAPI.getPostById(postId);
+          if (res && res.success && res.post) {
+            onSelectPost(res.post);
+            return;
+          }
+        } catch (e) {
+          // Fallback to sender profile
+        }
+      }
+    }
+    if (notif.sender && onSelectUser) {
       onSelectUser(notif.sender);
     }
   };
