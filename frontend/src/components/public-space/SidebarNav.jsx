@@ -6,7 +6,8 @@ import {
   User,
   UserPlus,
   Bell,
-  Sparkles
+  Sparkles,
+  Crown
 } from 'lucide-react';
 
 export const SidebarNav = ({
@@ -133,6 +134,23 @@ export const SidebarNav = ({
           </div>
         </div>
       )}
+
+      {/* Subscriptions Hub Link */}
+      <div style={{ marginTop: 'auto', paddingTop: '12px' }}>
+        <a
+          href="/subscriptions"
+          className="ps-nav-item"
+          style={{
+            border: '1px solid rgba(251, 191, 36, 0.25)',
+            background: 'rgba(251, 191, 36, 0.05)',
+            borderRadius: '10px'
+          }}
+          title="Creator Membership & Quotas"
+        >
+          <Crown size={18} color="#fbbf24" />
+          <span style={{ flex: 1, textAlign: 'left', fontWeight: 600 }}>Subscriptions</span>
+        </a>
+      </div>
     </aside>
   );
 };

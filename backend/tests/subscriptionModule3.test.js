@@ -597,11 +597,68 @@ async function runModule3Suite() {
   });
 
   // ---------------------------------------------------------------
-  // Suite 12: Module 1 & Module 2 Regression Verification
+  // Suite 12: Phase 2 Frontend API Integration Endpoints
   // ---------------------------------------------------------------
-  console.log('\n--- Suite 12: Module 1 & Module 2 Regression Verification ---');
+  console.log('\n--- Suite 12: Phase 2 Frontend API Integration Endpoints ---');
 
-  await runTest('Phase 12.1: Module 2 authentication and login succeed without regression', async () => {
+  await runTest('Phase 13.1: GET /api/subscriptions/payment-window returns live status in Asia/Kolkata', async () => {
+    const res = await callApp(app, 'GET', '/api/subscriptions/payment-window');
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.body.success, true);
+    assert.strictEqual(typeof res.body.allowed, 'boolean');
+    assert.strictEqual(res.body.timezone, 'Asia/Kolkata');
+    assert.strictEqual(res.body.windowStart, '05:00 AM IST');
+    assert.strictEqual(res.body.windowEnd, '11:45 AM IST');
+    assert.ok(res.body.currentIST);
+  });
+
+  await runTest('Phase 13.2: GET /api/subscriptions/applications returns user application history', async () => {
+    // Submit an application for testUser
+    await callApp(app, 'POST', '/api/subscriptions/applications', {
+      title: 'Creator Program Application',
+      type: 'CREATOR_VERIFICATION',
+      content: 'Applying for creator badge.'
+    }, authHeaders(testUser._id));
+
+    const res = await callApp(app, 'GET', '/api/subscriptions/applications', null, authHeaders(testUser._id));
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.body.success, true);
+    assert.ok(Array.isArray(res.body.applications));
+    assert.ok(res.body.applications.length >= 1, 'Should contain submitted application');
+    const firstApp = res.body.applications[0];
+    assert.strictEqual(firstApp.title, 'Creator Program Application');
+    assert.strictEqual(firstApp.type, 'CREATOR_VERIFICATION');
+    assert.strictEqual(firstApp.status, 'SUBMITTED');
+  });
+
+  await runTest('Phase 13.3: POST /api/subscriptions/payments/failure records user cancellation', async () => {
+    // Create an order first
+    const orderRes = await callApp(app, 'POST', '/api/subscriptions/payments/create-order', {
+      planId: 'BRONZE'
+    }, authHeaders(testUser._id, { 'x-test-timestamp': VALID_WINDOW_TIME }));
+    assert.strictEqual(orderRes.status, 201);
+    assert.ok(orderRes.body.order.testPayment, 'Order must include testPayment payload for test modal');
+
+    // Record failure via /payments/failure
+    const failRes = await callApp(app, 'POST', '/api/subscriptions/payments/failure', {
+      orderId: orderRes.body.order.id,
+      status: 'CANCELLED',
+      failureReason: 'User dismissed checkout modal'
+    }, authHeaders(testUser._id));
+
+    assert.strictEqual(failRes.status, 200);
+    const updatedPayment = await Payment.findOne({ orderId: orderRes.body.order.id });
+    assert.ok(updatedPayment);
+    assert.strictEqual(updatedPayment.status, 'CANCELLED');
+    assert.strictEqual(updatedPayment.failureReason, 'User dismissed checkout modal');
+  });
+
+  // ---------------------------------------------------------------
+  // Suite 13: Module 1 & Module 2 Regression Verification
+  // ---------------------------------------------------------------
+  console.log('\n--- Suite 13: Module 1 & Module 2 Regression Verification ---');
+
+  await runTest('Phase 14.1: Module 2 authentication and login succeed without regression', async () => {
     let alex = await User.findOne({ email: 'alex@vylo.com' });
     if (!alex) {
       alex = await User.create({

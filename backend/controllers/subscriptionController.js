@@ -234,3 +234,60 @@ exports.submitApplication = async (req, res) => {
     });
   }
 };
+
+/**
+ * 6. Get user's submitted applications
+ * @route GET /api/subscriptions/applications
+ */
+exports.getMyApplications = async (req, res) => {
+  try {
+    let applications = [];
+    if (Application.find) {
+      const q = Application.find({ userId: req.user._id });
+      if (q.sort) q.sort({ submittedAt: -1 });
+      applications = await q;
+    }
+    return res.status(200).json({
+      success: true,
+      count: applications.length,
+      applications
+    });
+  } catch (error) {
+    console.error('Error fetching applications:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to retrieve applications.'
+    });
+  }
+};
+
+/**
+ * 7. Get current payment window status (5:00 AM - 11:45 AM IST)
+ * @route GET /api/subscriptions/payment-window
+ */
+exports.getPaymentWindowStatus = (req, res) => {
+  try {
+    const { checkPaymentWindow, getISTDateTime } = require('../utils/timeWindow');
+    const now = new Date();
+    const windowCheck = checkPaymentWindow(now);
+    const ist = getISTDateTime(now);
+    return res.status(200).json({
+      success: true,
+      allowed: windowCheck.isAllowed,
+      isAllowed: windowCheck.isAllowed,
+      currentIST: windowCheck.currentISTTime,
+      hours: ist.hour,
+      minutes: ist.minute,
+      windowStart: '05:00 AM IST',
+      windowEnd: '11:45 AM IST',
+      timezone: 'Asia/Kolkata',
+      message: windowCheck.message
+    });
+  } catch (error) {
+    console.error('Error checking payment window:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to check payment window status.'
+    });
+  }
+};

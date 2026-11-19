@@ -7,7 +7,8 @@ import {
   User as UserIcon,
   LogOut,
   KeyRound,
-  Radio
+  Radio,
+  Crown
 } from 'lucide-react';
 import { Link, useNavigate } from '../Router';
 import { useAuth } from '../context/AuthContext';
@@ -56,6 +57,22 @@ export const Navbar = () => {
         >
           <Radio size={16} color="var(--brand-red)" />
           <span>Public Space</span>
+        </Link>
+
+        {/* Subscriptions Link */}
+        <Link
+          to="/subscriptions"
+          className="btn-outline"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            borderColor: 'rgba(251, 191, 36, 0.4)'
+          }}
+          title="VYLO Subscriptions & Applications"
+        >
+          <Crown size={16} color="#fbbf24" />
+          <span>Subscriptions</span>
         </Link>
 
         {mustChangePassword && (

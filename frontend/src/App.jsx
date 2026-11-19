@@ -9,6 +9,7 @@ import { ForgotPassword } from './pages/ForgotPassword';
 import { ChangePassword } from './pages/ChangePassword';
 import { AccountSecurity } from './pages/AccountSecurity';
 import { PublicSpace } from './pages/PublicSpace';
+import { Subscriptions } from './pages/Subscriptions';
 
 export function App() {
   return (
@@ -22,6 +23,7 @@ export function App() {
               <Route path="/public-space" element={<PublicSpace />} />
               <Route path="/public-space/hashtag/:tag" element={<PublicSpace />} />
               <Route path="/public-space/profile/:userId" element={<PublicSpace />} />
+              <Route path="/subscriptions" element={<Subscriptions />} />
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
               <Route path="/forgot-password" element={<ForgotPassword />} />

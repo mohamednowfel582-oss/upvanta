@@ -6,7 +6,7 @@
 const Payment = require('../models/Payment');
 const Subscription = require('../models/Subscription');
 const { getPlanById, isPaidPlan } = require('../config/subscriptionPlans');
-const { createOrder, verifyPaymentSignature, getPublicKeyId } = require('../services/razorpayService');
+const { createOrder, verifyPaymentSignature, generateTestSignature, getPublicKeyId } = require('../services/razorpayService');
 const { generateAndSendInvoice } = require('../services/invoiceService');
 const { getOrCreateActiveSubscription } = require('../middleware/quotaMiddleware');
 
@@ -66,6 +66,9 @@ exports.createPaymentOrder = async (req, res) => {
       invoiceGenerated: false
     });
 
+    const testPaymentId = `pay_test_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const testSignature = generateTestSignature(orderResult.order.id, testPaymentId);
+
     return res.status(201).json({
       success: true,
       message: 'Payment order created successfully.',
@@ -81,6 +84,10 @@ exports.createPaymentOrder = async (req, res) => {
           name: plan.name,
           price: plan.price,
           monthlyLimit: plan.isUnlimited ? 'Unlimited' : plan.monthlyLimit
+        },
+        testPayment: {
+          paymentId: testPaymentId,
+          signature: testSignature
         }
       }
     });
@@ -258,20 +265,22 @@ exports.verifyPayment = async (req, res) => {
 
 /**
  * 3. Handle payment cancellation or gateway failure
+ * @route POST /api/subscriptions/payments/failure
  * @route POST /api/subscriptions/payments/fail
  */
 exports.handlePaymentFailure = async (req, res) => {
   try {
-    const { orderId, failureReason, status } = req.body || {};
+    const { orderId, razorpay_order_id, failureReason, error_description, error_code, status } = req.body || {};
+    const targetOrderId = orderId || razorpay_order_id;
 
-    if (!orderId) {
+    if (!targetOrderId) {
       return res.status(400).json({
         success: false,
         message: 'Order ID is required to record payment failure.'
       });
     }
 
-    const payment = await Payment.findOne({ orderId });
+    const payment = await Payment.findOne({ orderId: targetOrderId });
     if (!payment) {
       return res.status(404).json({
         success: false,
@@ -280,7 +289,7 @@ exports.handlePaymentFailure = async (req, res) => {
     }
 
     payment.status = status === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
-    payment.failureReason = failureReason || 'Payment failed or cancelled by user';
+    payment.failureReason = failureReason || error_description || error_code || 'Payment failed or cancelled by user';
 
     if (typeof payment.save === 'function') {
       await payment.save();

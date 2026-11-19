@@ -334,3 +334,41 @@ export const publicSpaceAPI = {
       body: JSON.stringify(data)
     })
 };
+
+export const subscriptionAPI = {
+  // Plans & User Subscription
+  getPlans: () => request('/subscriptions/plans'),
+  getMySubscription: () => request('/subscriptions/my'),
+  getQuota: () => request('/subscriptions/quota'),
+  getHistory: () => request('/subscriptions/history'),
+  getPaymentWindow: () => request('/subscriptions/payment-window'),
+
+  // Application Submissions
+  getMyApplications: () => request('/subscriptions/applications'),
+  submitApplication: (data) =>
+    request('/subscriptions/applications', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+
+  // Payments & Invoicing
+  createPaymentOrder: (planId) =>
+    request('/subscriptions/payments/create-order', {
+      method: 'POST',
+      body: JSON.stringify({ planId })
+    }),
+
+  verifyPayment: (paymentData) =>
+    request('/subscriptions/payments/verify', {
+      method: 'POST',
+      body: JSON.stringify(paymentData)
+    }),
+
+  recordPaymentFailure: (failureData) =>
+    request('/subscriptions/payments/failure', {
+      method: 'POST',
+      body: JSON.stringify(failureData)
+    }),
+
+  getInvoice: (invoiceId) => request(`/subscriptions/payments/invoice/${encodeURIComponent(invoiceId)}`)
+};
