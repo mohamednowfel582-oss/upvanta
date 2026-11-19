@@ -372,3 +372,95 @@ export const subscriptionAPI = {
 
   getInvoice: (invoiceId) => request(`/subscriptions/payments/invoice/${encodeURIComponent(invoiceId)}`)
 };
+
+export const resumeAPI = {
+  // Resume CRUD
+  getResumes: () => request('/resumes'),
+  getResumeById: (id) => request(`/resumes/${id}`),
+  createResume: (data) =>
+    request('/resumes', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  updateResume: (id, data) =>
+    request(`/resumes/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  deleteResume: (id) =>
+    request(`/resumes/${id}`, {
+      method: 'DELETE'
+    }),
+  setDefaultResume: (id) =>
+    request(`/resumes/${id}/default`, {
+      method: 'PUT'
+    }),
+  getResumeHistory: (id) => request(`/resumes/${id}/history`),
+
+  // OTP Verification for Paid PDF Generation
+  requestOTP: (id, version) =>
+    request(`/resumes/${id}/otp/request`, {
+      method: 'POST',
+      body: JSON.stringify(version ? { version } : {})
+    }),
+  verifyOTP: (id, otp) =>
+    request(`/resumes/${id}/otp/verify`, {
+      method: 'POST',
+      body: JSON.stringify({ otp })
+    }),
+
+  // ₹50 Razorpay Payment Workflow
+  createPaymentOrder: (id, verificationToken, version) =>
+    request(`/resumes/${id}/payment/create-order`, {
+      method: 'POST',
+      body: JSON.stringify({ verificationToken, version })
+    }),
+  verifyPayment: (id, paymentData) =>
+    request(`/resumes/${id}/payment/verify`, {
+      method: 'POST',
+      body: JSON.stringify(paymentData)
+    }),
+  recordPaymentFailure: (id, failureData) =>
+    request(`/resumes/${id}/payment/fail`, {
+      method: 'POST',
+      body: JSON.stringify(failureData)
+    }),
+
+  // PDF Download (handles binary response and triggers download in browser)
+  downloadPDF: async (id, version) => {
+    const token = localStorage.getItem('vylo_token');
+    const url = `/api/resumes/${id}/download-pdf${version ? `?version=${version}` : ''}`;
+    const res = await fetch(url, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+
+    if (!res.ok) {
+      const errorData = await res.json().catch(() => ({}));
+      const err = new Error(errorData.message || 'Failed to download PDF');
+      err.status = res.status;
+      err.code = errorData.code;
+      throw err;
+    }
+
+    const blob = await res.blob();
+    const disposition = res.headers.get('content-disposition');
+    let filename = `Resume_v${version || 1}.pdf`;
+    if (disposition && disposition.includes('filename=')) {
+      const match = disposition.match(/filename="?([^";]+)"?/);
+      if (match && match[1]) filename = match[1];
+    }
+
+    const blobUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => window.URL.revokeObjectURL(blobUrl), 2000);
+    return { success: true, filename };
+  },
+
+  // Payment Transaction History
+  getPaymentHistory: () => request('/resumes/payments/history')
+};

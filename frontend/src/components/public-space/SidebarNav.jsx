@@ -7,7 +7,8 @@ import {
   UserPlus,
   Bell,
   Sparkles,
-  Crown
+  Crown,
+  FileText
 } from 'lucide-react';
 
 export const SidebarNav = ({
@@ -135,8 +136,8 @@ export const SidebarNav = ({
         </div>
       )}
 
-      {/* Subscriptions Hub Link */}
-      <div style={{ marginTop: 'auto', paddingTop: '12px' }}>
+      {/* Subscriptions & Resume Hub Links */}
+      <div style={{ marginTop: 'auto', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
         <a
           href="/subscriptions"
           className="ps-nav-item"
@@ -149,6 +150,20 @@ export const SidebarNav = ({
         >
           <Crown size={18} color="#fbbf24" />
           <span style={{ flex: 1, textAlign: 'left', fontWeight: 600 }}>Subscriptions</span>
+        </a>
+
+        <a
+          href="/resumes"
+          className="ps-nav-item"
+          style={{
+            border: '1px solid rgba(99, 102, 241, 0.25)',
+            background: 'rgba(99, 102, 241, 0.05)',
+            borderRadius: '10px'
+          }}
+          title="Premium Resume Builder"
+        >
+          <FileText size={18} color="#818cf8" />
+          <span style={{ flex: 1, textAlign: 'left', fontWeight: 600 }}>Resume Builder</span>
         </a>
       </div>
     </aside>

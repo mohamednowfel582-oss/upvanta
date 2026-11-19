@@ -8,7 +8,8 @@ import {
   LogOut,
   KeyRound,
   Radio,
-  Crown
+  Crown,
+  FileText
 } from 'lucide-react';
 import { Link, useNavigate } from '../Router';
 import { useAuth } from '../context/AuthContext';
@@ -73,6 +74,22 @@ export const Navbar = () => {
         >
           <Crown size={16} color="#fbbf24" />
           <span>Subscriptions</span>
+        </Link>
+
+        {/* Resume Builder Link */}
+        <Link
+          to="/resumes"
+          className="btn-outline"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            borderColor: 'rgba(99, 102, 241, 0.4)'
+          }}
+          title="VYLO Premium Resume Builder"
+        >
+          <FileText size={16} color="#818cf8" />
+          <span>Resume Builder</span>
         </Link>
 
         {mustChangePassword && (
