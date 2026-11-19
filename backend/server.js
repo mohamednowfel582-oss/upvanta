@@ -6,6 +6,7 @@ const mongoose = require('mongoose');
 const authRoutes = require('./routes/authRoutes');
 const publicSpaceRoutes = require('./routes/publicSpaceRoutes');
 const subscriptionRoutes = require('./routes/subscriptionRoutes');
+const resumeRoutes = require('./routes/resumeRoutes');
 
 const app = express();
 
@@ -23,6 +24,7 @@ app.get('/api/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/public-space', publicSpaceRoutes);
 app.use('/api/subscriptions', subscriptionRoutes);
+app.use('/api/resumes', resumeRoutes);
 
 // Serve Frontend in Production / Bundled mode
 const path = require('path');

@@ -16,6 +16,9 @@ class MockDatabase {
     this.subscriptions = [];
     this.payments = [];
     this.applications = [];
+    this.resumes = [];
+    this.resumeOtps = [];
+    this.resumePayments = [];
     this.idCounter = 1;
     this._suppressDiskSync = false;
     this._isWriting = false;
@@ -40,6 +43,9 @@ class MockDatabase {
     this.subscriptions = [];
     this.payments = [];
     this.applications = [];
+    this.resumes = [];
+    this.resumeOtps = [];
+    this.resumePayments = [];
     this.idCounter = 1;
   }
 
@@ -75,6 +81,9 @@ class MockDatabase {
         subscriptions: this.subscriptions,
         payments: this.payments,
         applications: this.applications,
+        resumes: this.resumes,
+        resumeOtps: this.resumeOtps,
+        resumePayments: this.resumePayments,
         idCounter: this.idCounter
       };
 
@@ -158,6 +167,9 @@ class MockDatabase {
         if (Array.isArray(parsed.subscriptions)) this.subscriptions = parsed.subscriptions;
         if (Array.isArray(parsed.payments)) this.payments = parsed.payments;
         if (Array.isArray(parsed.applications)) this.applications = parsed.applications;
+        if (Array.isArray(parsed.resumes)) this.resumes = parsed.resumes;
+        if (Array.isArray(parsed.resumeOtps)) this.resumeOtps = parsed.resumeOtps;
+        if (Array.isArray(parsed.resumePayments)) this.resumePayments = parsed.resumePayments;
         if (typeof parsed.idCounter === 'number') this.idCounter = parsed.idCounter;
         this.rehydrateDatesAndMethods();
         return true;
@@ -196,6 +208,20 @@ class MockDatabase {
     rehydrateCollection(this.subscriptions, ['currentPeriodStart', 'currentPeriodEnd', 'createdAt', 'updatedAt']);
     rehydrateCollection(this.payments, ['paymentTime', 'createdAt', 'updatedAt']);
     rehydrateCollection(this.applications, ['submittedAt', 'createdAt', 'updatedAt']);
+    rehydrateCollection(this.resumes, ['createdAt', 'updatedAt']);
+    if (Array.isArray(this.resumes)) {
+      this.resumes.forEach((r) => {
+        if (Array.isArray(r.versionHistory)) {
+          r.versionHistory.forEach((v) => {
+            if (v && v.savedAt && typeof v.savedAt === 'string') {
+              v.savedAt = new Date(v.savedAt);
+            }
+          });
+        }
+      });
+    }
+    rehydrateCollection(this.resumeOtps, ['expiresAt', 'resendCooldownUntil', 'verificationTokenExpiresAt', 'createdAt', 'updatedAt']);
+    rehydrateCollection(this.resumePayments, ['paymentTime', 'createdAt', 'updatedAt']);
 
     if (Array.isArray(this.follows)) {
       this.follows.forEach((f) => {
@@ -213,6 +239,63 @@ class MockDatabase {
     this.subscriptions.forEach((s) => this.attachSubscriptionMethods(s));
     this.payments.forEach((p) => this.attachPaymentMethods(p));
     this.applications.forEach((a) => this.attachApplicationMethods(a));
+    this.resumes.forEach((r) => this.attachResumeMethods(r));
+    this.resumeOtps.forEach((o) => this.attachResumeOtpMethods(o));
+    this.resumePayments.forEach((p) => this.attachResumePaymentMethods(p));
+  }
+
+  attachResumeMethods(r) {
+    if (!r) return r;
+    const self = this;
+    if (!r.save) {
+      r.save = async function () {
+        this.updatedAt = new Date();
+        self.saveToDisk();
+        return this;
+      };
+    }
+    if (!r.toObject) {
+      r.toObject = function () {
+        return { ...this };
+      };
+    }
+    return r;
+  }
+
+  attachResumeOtpMethods(o) {
+    if (!o) return o;
+    const self = this;
+    if (!o.save) {
+      o.save = async function () {
+        this.updatedAt = new Date();
+        self.saveToDisk();
+        return this;
+      };
+    }
+    if (!o.toObject) {
+      o.toObject = function () {
+        return { ...this };
+      };
+    }
+    return o;
+  }
+
+  attachResumePaymentMethods(p) {
+    if (!p) return p;
+    const self = this;
+    if (!p.save) {
+      p.save = async function () {
+        this.updatedAt = new Date();
+        self.saveToDisk();
+        return this;
+      };
+    }
+    if (!p.toObject) {
+      p.toObject = function () {
+        return { ...this };
+      };
+    }
+    return p;
   }
 
   attachSubscriptionMethods(s) {
@@ -1769,6 +1852,356 @@ function setupMockMongoose() {
     }
     db.applications = db.applications.filter((a) => {
       if (filter.userId && a.userId.toString() === filter.userId.toString()) return false;
+      return true;
+    });
+    db.saveToDisk();
+    return { acknowledged: true };
+  };
+
+  // Override Resume methods
+  const Resume = require('../models/Resume');
+  Resume.create = async function (doc) {
+    const record = {
+      _id: doc._id || db.generateId(),
+      userId: doc.userId,
+      title: doc.title,
+      targetRole: doc.targetRole || 'Software Engineer',
+      isDefault: doc.isDefault || false,
+      version: doc.version || 1,
+      personalInfo: doc.personalInfo || {},
+      summary: doc.summary || '',
+      education: doc.education || [],
+      skills: doc.skills || [],
+      experience: doc.experience || [],
+      projects: doc.projects || [],
+      certifications: doc.certifications || [],
+      achievements: doc.achievements || [],
+      languages: doc.languages || [],
+      customSections: doc.customSections || [],
+      versionHistory: doc.versionHistory || [],
+      paidDownloadActive: doc.paidDownloadActive || false,
+      paidPaymentId: doc.paidPaymentId || null,
+      createdAt: doc.createdAt ? new Date(doc.createdAt) : new Date(),
+      updatedAt: doc.updatedAt ? new Date(doc.updatedAt) : new Date()
+    };
+    db.attachResumeMethods(record);
+    db.resumes.push(record);
+    db.saveToDisk();
+    return record;
+  };
+
+  Resume.countDocuments = async function (query = {}) {
+    return db.resumes.filter((item) => {
+      if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+      return true;
+    }).length;
+  };
+
+  Resume.find = function (query = {}) {
+    const getItems = async () => {
+      return db.resumes.filter((item) => {
+        if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+        return true;
+      });
+    };
+    return makeChainableQuery(getItems);
+  };
+
+  Resume.findById = function (id) {
+    const exec = async () => {
+      if (!id) return null;
+      return db.resumes.find((item) => item._id.toString() === id.toString()) || null;
+    };
+    return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
+  };
+
+  Resume.findOne = function (query = {}) {
+    const exec = async () => {
+      return db.resumes.find((item) => {
+        if (query._id && item._id.toString() !== query._id.toString()) return false;
+        if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+        if (query.isDefault !== undefined && item.isDefault !== query.isDefault) return false;
+        return true;
+      }) || null;
+    };
+    return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
+  };
+
+  Resume.findByIdAndUpdate = async function (id, update) {
+    const record = db.resumes.find((item) => item._id.toString() === id.toString());
+    if (record) {
+      Object.assign(record, update);
+      record.updatedAt = new Date();
+      db.saveToDisk();
+    }
+    return record;
+  };
+
+  Resume.findOneAndUpdate = async function (query, update) {
+    const record = await this.findOne(query);
+    if (!record) return null;
+    return this.findByIdAndUpdate(record._id, update);
+  };
+
+  Resume.updateMany = async function (filter = {}, update = {}) {
+    let count = 0;
+    for (const item of db.resumes) {
+      let match = true;
+      if (filter.userId && item.userId.toString() !== filter.userId.toString()) match = false;
+      if (filter._id) {
+        if (filter._id.$ne && item._id.toString() === filter._id.$ne.toString()) match = false;
+        else if (!filter._id.$ne && item._id.toString() !== filter._id.toString()) match = false;
+      }
+      if (match) {
+        if (update.isDefault !== undefined) item.isDefault = update.isDefault;
+        item.updatedAt = new Date();
+        count++;
+      }
+    }
+    db.saveToDisk();
+    return { acknowledged: true, modifiedCount: count };
+  };
+
+  Resume.findByIdAndDelete = async function (id) {
+    const index = db.resumes.findIndex((item) => item._id.toString() === id.toString());
+    if (index !== -1) {
+      const removed = db.resumes.splice(index, 1)[0];
+      db.saveToDisk();
+      return removed;
+    }
+    return null;
+  };
+
+  Resume.deleteOne = async function (query = {}) {
+    const index = db.resumes.findIndex((item) => {
+      if (query._id && item._id.toString() !== query._id.toString()) return false;
+      if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+      return true;
+    });
+    if (index !== -1) {
+      db.resumes.splice(index, 1);
+      db.saveToDisk();
+      return { acknowledged: true, deletedCount: 1 };
+    }
+    return { acknowledged: true, deletedCount: 0 };
+  };
+
+  Resume.deleteMany = async function (filter = {}) {
+    if (!filter || Object.keys(filter).length === 0) {
+      db.resumes = [];
+      db.saveToDisk();
+      return { acknowledged: true };
+    }
+    db.resumes = db.resumes.filter((r) => {
+      if (filter.userId && r.userId.toString() === filter.userId.toString()) return false;
+      return true;
+    });
+    db.saveToDisk();
+    return { acknowledged: true };
+  };
+
+  // Override ResumeOTP methods
+  const ResumeOTP = require('../models/ResumeOTP');
+  ResumeOTP.create = async function (doc) {
+    const record = {
+      _id: doc._id || db.generateId(),
+      userId: doc.userId,
+      resumeId: doc.resumeId,
+      email: doc.email,
+      otpHash: doc.otpHash,
+      expiresAt: doc.expiresAt ? new Date(doc.expiresAt) : new Date(Date.now() + 10 * 60 * 1000),
+      resendCooldownUntil: doc.resendCooldownUntil ? new Date(doc.resendCooldownUntil) : new Date(Date.now() + 60 * 1000),
+      attemptCount: doc.attemptCount || 0,
+      maxAttempts: doc.maxAttempts || 3,
+      isUsed: doc.isUsed || false,
+      isLocked: doc.isLocked || false,
+      isVerified: doc.isVerified || false,
+      verificationToken: doc.verificationToken || null,
+      verificationTokenExpiresAt: doc.verificationTokenExpiresAt ? new Date(doc.verificationTokenExpiresAt) : null,
+      action: doc.action || 'RESUME_PAID_DOWNLOAD',
+      createdAt: doc.createdAt ? new Date(doc.createdAt) : new Date(),
+      updatedAt: doc.updatedAt ? new Date(doc.updatedAt) : new Date()
+    };
+    db.attachResumeOtpMethods(record);
+    db.resumeOtps.push(record);
+    db.saveToDisk();
+    return record;
+  };
+
+  ResumeOTP.findOne = function (query = {}) {
+    const exec = async () => {
+      const found = db.resumeOtps.filter((item) => {
+        if (query._id && item._id.toString() !== query._id.toString()) return false;
+        if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+        if (query.resumeId && item.resumeId.toString() !== query.resumeId.toString()) return false;
+        if (query.isUsed !== undefined && item.isUsed !== query.isUsed) return false;
+        if (query.isLocked !== undefined && item.isLocked !== query.isLocked) return false;
+        if (query.isVerified !== undefined && item.isVerified !== query.isVerified) return false;
+        if (query.verificationToken && item.verificationToken !== query.verificationToken) return false;
+        if (query.resendCooldownUntil && query.resendCooldownUntil.$gt) {
+          if (!item.resendCooldownUntil || item.resendCooldownUntil <= query.resendCooldownUntil.$gt) return false;
+        }
+        if (query.verificationTokenExpiresAt && query.verificationTokenExpiresAt.$gt) {
+          if (!item.verificationTokenExpiresAt || item.verificationTokenExpiresAt <= query.verificationTokenExpiresAt.$gt) return false;
+        }
+        return true;
+      });
+      return found.length ? found[found.length - 1] : null;
+    };
+    return {
+      exec,
+      sort: () => ({ exec, then: (resolve, reject) => exec().then(resolve, reject) }),
+      then: (resolve, reject) => exec().then(resolve, reject)
+    };
+  };
+
+  ResumeOTP.findById = function (id) {
+    const exec = async () => {
+      if (!id) return null;
+      return db.resumeOtps.find((item) => item._id.toString() === id.toString()) || null;
+    };
+    return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
+  };
+
+  ResumeOTP.findByIdAndUpdate = async function (id, update) {
+    const record = db.resumeOtps.find((item) => item._id.toString() === id.toString());
+    if (record) {
+      Object.assign(record, update);
+      record.updatedAt = new Date();
+      db.saveToDisk();
+    }
+    return record;
+  };
+
+  ResumeOTP.updateMany = async function (filter = {}, update = {}) {
+    let count = 0;
+    for (const item of db.resumeOtps) {
+      let match = true;
+      if (filter.userId && item.userId.toString() !== filter.userId.toString()) match = false;
+      if (filter.resumeId && item.resumeId.toString() !== filter.resumeId.toString()) match = false;
+      if (filter.isUsed !== undefined && item.isUsed !== filter.isUsed) match = false;
+      if (match) {
+        if (update.isUsed !== undefined) item.isUsed = update.isUsed;
+        item.updatedAt = new Date();
+        count++;
+      }
+    }
+    db.saveToDisk();
+    return { acknowledged: true, modifiedCount: count };
+  };
+
+  ResumeOTP.deleteMany = async function (filter = {}) {
+    if (!filter || Object.keys(filter).length === 0) {
+      db.resumeOtps = [];
+      db.saveToDisk();
+      return { acknowledged: true };
+    }
+    db.resumeOtps = db.resumeOtps.filter((o) => {
+      if (filter.userId && o.userId.toString() === filter.userId.toString()) return false;
+      if (filter.resumeId && o.resumeId.toString() === filter.resumeId.toString()) return false;
+      return true;
+    });
+    db.saveToDisk();
+    return { acknowledged: true };
+  };
+
+  // Override ResumePayment methods
+  const ResumePayment = require('../models/ResumePayment');
+  ResumePayment.create = async function (doc) {
+    const record = {
+      _id: doc._id || db.generateId(),
+      userId: doc.userId,
+      resumeId: doc.resumeId,
+      resumeVersion: doc.resumeVersion || 1,
+      amount: doc.amount || 50,
+      amountInPaise: doc.amountInPaise || 5000,
+      currency: doc.currency || 'INR',
+      orderId: doc.orderId,
+      paymentId: doc.paymentId || null,
+      signature: doc.signature || null,
+      status: doc.status || 'PENDING',
+      method: doc.method || 'razorpay_test',
+      failureReason: doc.failureReason || null,
+      invoiceNumber: doc.invoiceNumber || null,
+      otpVerificationToken: doc.otpVerificationToken || null,
+      pdfGenerated: doc.pdfGenerated || false,
+      pdfDownloadCount: doc.pdfDownloadCount || 0,
+      paymentTime: doc.paymentTime ? new Date(doc.paymentTime) : null,
+      createdAt: doc.createdAt ? new Date(doc.createdAt) : new Date(),
+      updatedAt: doc.updatedAt ? new Date(doc.updatedAt) : new Date()
+    };
+    db.attachResumePaymentMethods(record);
+    db.resumePayments.push(record);
+    db.saveToDisk();
+    return record;
+  };
+
+  ResumePayment.findOne = function (query = {}) {
+    const exec = async () => {
+      const found = db.resumePayments.filter((item) => {
+        if (query._id && item._id.toString() !== query._id.toString()) return false;
+        if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+        if (query.resumeId && item.resumeId.toString() !== query.resumeId.toString()) return false;
+        if (query.orderId && item.orderId !== query.orderId) return false;
+        if (query.paymentId && item.paymentId !== query.paymentId) return false;
+        if (query.status && item.status !== query.status) return false;
+        return true;
+      });
+      return found.length ? found[found.length - 1] : null;
+    };
+    return {
+      exec,
+      sort: () => ({ exec, then: (resolve, reject) => exec().then(resolve, reject) }),
+      then: (resolve, reject) => exec().then(resolve, reject)
+    };
+  };
+
+  ResumePayment.findById = function (id) {
+    const exec = async () => {
+      if (!id) return null;
+      return db.resumePayments.find((item) => item._id.toString() === id.toString()) || null;
+    };
+    return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
+  };
+
+  ResumePayment.findByIdAndUpdate = async function (id, update) {
+    const record = db.resumePayments.find((item) => item._id.toString() === id.toString());
+    if (record) {
+      Object.assign(record, update);
+      record.updatedAt = new Date();
+      db.saveToDisk();
+    }
+    return record;
+  };
+
+  ResumePayment.find = function (query = {}) {
+    const getItems = async () => {
+      return db.resumePayments.filter((item) => {
+        if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+        if (query.resumeId && item.resumeId.toString() !== query.resumeId.toString()) return false;
+        if (query.status && item.status !== query.status) return false;
+        return true;
+      });
+    };
+    return makeChainableQuery(getItems);
+  };
+
+  ResumePayment.countDocuments = async function (query = {}) {
+    return db.resumePayments.filter((item) => {
+      if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+      if (query.status && item.status !== query.status) return false;
+      return true;
+    }).length;
+  };
+
+  ResumePayment.deleteMany = async function (filter = {}) {
+    if (!filter || Object.keys(filter).length === 0) {
+      db.resumePayments = [];
+      db.saveToDisk();
+      return { acknowledged: true };
+    }
+    db.resumePayments = db.resumePayments.filter((p) => {
+      if (filter.userId && p.userId.toString() === filter.userId.toString()) return false;
       return true;
     });
     db.saveToDisk();

@@ -91,6 +91,30 @@ async function sendInvoiceEmail({ destination, invoice }) {
 }
 
 /**
+ * Deliver resume generation verification OTP to user's registered email
+ */
+async function sendResumeOTP({ destination, otp, resumeTitle }) {
+  const deliveryRecord = {
+    type: 'RESUME_OTP',
+    channel: 'EMAIL',
+    destination,
+    otp,
+    resumeTitle: resumeTitle || 'Resume',
+    dispatchedAt: new Date()
+  };
+
+  testDeliveryInbox.push(deliveryRecord);
+
+  if (process.env.NODE_ENV !== 'test') {
+    console.log(
+      `[DELIVERY SERVICE] [DEV] Resume Verification OTP dispatched to email (${maskDestination(destination)}) for "${resumeTitle}": ${otp}`
+    );
+  }
+
+  return { success: true };
+}
+
+/**
  * Get test delivery inbox (used by automated tests)
  */
 function getTestDeliveryInbox() {
@@ -108,6 +132,7 @@ module.exports = {
   sendOTP,
   sendTemporaryPassword,
   sendInvoiceEmail,
+  sendResumeOTP,
   getTestDeliveryInbox,
   clearTestDeliveryInbox,
   maskDestination
