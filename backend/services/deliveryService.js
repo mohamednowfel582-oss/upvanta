@@ -68,6 +68,29 @@ function maskDestination(str) {
 }
 
 /**
+ * Deliver subscription invoice to user's registered email
+ */
+async function sendInvoiceEmail({ destination, invoice }) {
+  const deliveryRecord = {
+    type: 'INVOICE',
+    destination,
+    invoiceId: invoice.invoiceId,
+    invoice,
+    dispatchedAt: new Date()
+  };
+
+  testDeliveryInbox.push(deliveryRecord);
+
+  if (process.env.NODE_ENV !== 'test') {
+    console.log(
+      `[DELIVERY SERVICE] [DEV] Subscription Invoice ${invoice.invoiceId} (${invoice.plan.name} Tier - ₹${invoice.amount}) dispatched to ${maskDestination(destination)}`
+    );
+  }
+
+  return { success: true };
+}
+
+/**
  * Get test delivery inbox (used by automated tests)
  */
 function getTestDeliveryInbox() {
@@ -84,6 +107,7 @@ function clearTestDeliveryInbox() {
 module.exports = {
   sendOTP,
   sendTemporaryPassword,
+  sendInvoiceEmail,
   getTestDeliveryInbox,
   clearTestDeliveryInbox,
   maskDestination

@@ -13,6 +13,9 @@ class MockDatabase {
     this.follows = [];
     this.notifications = [];
     this.reports = [];
+    this.subscriptions = [];
+    this.payments = [];
+    this.applications = [];
     this.idCounter = 1;
     this._suppressDiskSync = false;
     this._isWriting = false;
@@ -34,6 +37,9 @@ class MockDatabase {
     this.follows = [];
     this.notifications = [];
     this.reports = [];
+    this.subscriptions = [];
+    this.payments = [];
+    this.applications = [];
     this.idCounter = 1;
   }
 
@@ -66,6 +72,9 @@ class MockDatabase {
         follows: this.follows,
         notifications: this.notifications,
         reports: this.reports,
+        subscriptions: this.subscriptions,
+        payments: this.payments,
+        applications: this.applications,
         idCounter: this.idCounter
       };
 
@@ -146,6 +155,9 @@ class MockDatabase {
         if (Array.isArray(parsed.follows)) this.follows = parsed.follows;
         if (Array.isArray(parsed.notifications)) this.notifications = parsed.notifications;
         if (Array.isArray(parsed.reports)) this.reports = parsed.reports;
+        if (Array.isArray(parsed.subscriptions)) this.subscriptions = parsed.subscriptions;
+        if (Array.isArray(parsed.payments)) this.payments = parsed.payments;
+        if (Array.isArray(parsed.applications)) this.applications = parsed.applications;
         if (typeof parsed.idCounter === 'number') this.idCounter = parsed.idCounter;
         this.rehydrateDatesAndMethods();
         return true;
@@ -181,6 +193,9 @@ class MockDatabase {
     rehydrateCollection(this.follows, ['createdAt', 'updatedAt']);
     rehydrateCollection(this.notifications, ['createdAt', 'updatedAt']);
     rehydrateCollection(this.reports, ['createdAt', 'updatedAt', 'reviewedAt']);
+    rehydrateCollection(this.subscriptions, ['currentPeriodStart', 'currentPeriodEnd', 'createdAt', 'updatedAt']);
+    rehydrateCollection(this.payments, ['paymentTime', 'createdAt', 'updatedAt']);
+    rehydrateCollection(this.applications, ['submittedAt', 'createdAt', 'updatedAt']);
 
     if (Array.isArray(this.follows)) {
       this.follows.forEach((f) => {
@@ -195,6 +210,63 @@ class MockDatabase {
     this.posts.forEach((p) => this.attachPostMethods(p));
     this.comments.forEach((c) => this.attachCommentMethods(c));
     this.friendships.forEach((f) => this.attachFriendshipMethods(f));
+    this.subscriptions.forEach((s) => this.attachSubscriptionMethods(s));
+    this.payments.forEach((p) => this.attachPaymentMethods(p));
+    this.applications.forEach((a) => this.attachApplicationMethods(a));
+  }
+
+  attachSubscriptionMethods(s) {
+    if (!s) return s;
+    const self = this;
+    if (!s.save) {
+      s.save = async function () {
+        this.updatedAt = new Date();
+        self.saveToDisk();
+        return this;
+      };
+    }
+    if (!s.toObject) {
+      s.toObject = function () {
+        return { ...this };
+      };
+    }
+    return s;
+  }
+
+  attachPaymentMethods(p) {
+    if (!p) return p;
+    const self = this;
+    if (!p.save) {
+      p.save = async function () {
+        this.updatedAt = new Date();
+        self.saveToDisk();
+        return this;
+      };
+    }
+    if (!p.toObject) {
+      p.toObject = function () {
+        return { ...this };
+      };
+    }
+    return p;
+  }
+
+  attachApplicationMethods(a) {
+    if (!a) return a;
+    const self = this;
+    if (!a.save) {
+      a.save = async function () {
+        this.updatedAt = new Date();
+        self.saveToDisk();
+        return this;
+      };
+    }
+    if (!a.toObject) {
+      a.toObject = function () {
+        return { ...this };
+      };
+    }
+    return a;
   }
 
   attachUserMethods(user) {
@@ -1390,6 +1462,313 @@ function setupMockMongoose() {
     db.comments = db.comments.filter((item) => {
       if (filter._id && item._id.toString() === filter._id.toString()) return false;
       if (filter.postId && item.postId.toString() === filter.postId.toString()) return false;
+      return true;
+    });
+    db.saveToDisk();
+    return { acknowledged: true };
+  };
+
+  // Override Subscription methods
+  const Subscription = require('../models/Subscription');
+  Subscription.create = async function (doc) {
+    const record = {
+      _id: doc._id || db.generateId(),
+      userId: doc.userId,
+      plan: doc.plan || 'FREE',
+      status: doc.status || 'ACTIVE',
+      currentPeriodStart: doc.currentPeriodStart ? new Date(doc.currentPeriodStart) : new Date(),
+      currentPeriodEnd: doc.currentPeriodEnd ? new Date(doc.currentPeriodEnd) : new Date(Date.now() + 30 * 86400000),
+      monthlyApplicationsUsed: doc.monthlyApplicationsUsed || 0,
+      lastQuotaResetMonth: doc.lastQuotaResetMonth || '2026-11',
+      autoRenew: doc.autoRenew || false,
+      lastPaymentId: doc.lastPaymentId || null,
+      createdAt: doc.createdAt ? new Date(doc.createdAt) : new Date(),
+      updatedAt: doc.updatedAt ? new Date(doc.updatedAt) : new Date(),
+      save: async function () {
+        this.updatedAt = new Date();
+        db.saveToDisk();
+        return this;
+      },
+      toObject: function () {
+        return { ...this };
+      }
+    };
+    db.subscriptions.push(record);
+    db.saveToDisk();
+    return record;
+  };
+
+  Subscription.findOne = function (query = {}) {
+    const exec = async () => {
+      return db.subscriptions.find((item) => {
+        if (query._id && item._id.toString() !== query._id.toString()) return false;
+        if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+        if (query.status && item.status !== query.status) return false;
+        if (query.plan && item.plan !== query.plan) return false;
+        return true;
+      }) || null;
+    };
+    return {
+      exec,
+      sort: () => ({ exec, then: (resolve, reject) => exec().then(resolve, reject) }),
+      then: (resolve, reject) => exec().then(resolve, reject)
+    };
+  };
+
+  Subscription.findById = function (id) {
+    const exec = async () => {
+      if (!id) return null;
+      return db.subscriptions.find((item) => item._id.toString() === id.toString()) || null;
+    };
+    return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
+  };
+
+  Subscription.findByIdAndUpdate = async function (id, update) {
+    const record = db.subscriptions.find((item) => item._id.toString() === id.toString());
+    if (record) {
+      if (update.plan) record.plan = update.plan;
+      if (update.status) record.status = update.status;
+      if (update.currentPeriodStart) record.currentPeriodStart = new Date(update.currentPeriodStart);
+      if (update.currentPeriodEnd) record.currentPeriodEnd = new Date(update.currentPeriodEnd);
+      if (update.monthlyApplicationsUsed !== undefined) record.monthlyApplicationsUsed = update.monthlyApplicationsUsed;
+      if (update.lastQuotaResetMonth) record.lastQuotaResetMonth = update.lastQuotaResetMonth;
+      if (update.autoRenew !== undefined) record.autoRenew = update.autoRenew;
+      if (update.lastPaymentId) record.lastPaymentId = update.lastPaymentId;
+      if (update.$inc) {
+        for (const [k, v] of Object.entries(update.$inc)) {
+          record[k] = (record[k] || 0) + v;
+        }
+      }
+      record.updatedAt = new Date();
+      db.saveToDisk();
+    }
+    return record;
+  };
+
+  Subscription.findOneAndUpdate = async function (query, update) {
+    const record = await this.findOne(query);
+    if (!record) return null;
+    return this.findByIdAndUpdate(record._id, update);
+  };
+
+  Subscription.find = function (query = {}) {
+    const getItems = async () => {
+      return db.subscriptions.filter((item) => {
+        if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+        if (query.plan && item.plan !== query.plan) return false;
+        if (query.status && item.status !== query.status) return false;
+        return true;
+      });
+    };
+    return makeChainableQuery(getItems);
+  };
+
+  Subscription.deleteMany = async function (filter = {}) {
+    if (!filter || Object.keys(filter).length === 0) {
+      db.subscriptions = [];
+      db.saveToDisk();
+      return { acknowledged: true };
+    }
+    db.subscriptions = db.subscriptions.filter((s) => {
+      if (filter.userId && s.userId.toString() === filter.userId.toString()) return false;
+      return true;
+    });
+    db.saveToDisk();
+    return { acknowledged: true };
+  };
+
+  // Override Payment methods
+  const Payment = require('../models/Payment');
+  Payment.create = async function (doc) {
+    const record = {
+      _id: doc._id || db.generateId(),
+      userId: doc.userId,
+      plan: doc.plan,
+      amount: doc.amount,
+      amountInPaise: doc.amountInPaise,
+      currency: doc.currency || 'INR',
+      orderId: doc.orderId,
+      paymentId: doc.paymentId || null,
+      signature: doc.signature || null,
+      status: doc.status || 'PENDING',
+      method: doc.method || 'razorpay_test',
+      failureReason: doc.failureReason || null,
+      invoiceId: doc.invoiceId || null,
+      invoiceGenerated: doc.invoiceGenerated || false,
+      invoiceDetails: doc.invoiceDetails || null,
+      paymentTime: doc.paymentTime ? new Date(doc.paymentTime) : null,
+      createdAt: doc.createdAt ? new Date(doc.createdAt) : new Date(),
+      updatedAt: doc.updatedAt ? new Date(doc.updatedAt) : new Date(),
+      save: async function () {
+        this.updatedAt = new Date();
+        db.saveToDisk();
+        return this;
+      },
+      toObject: function () {
+        return { ...this };
+      }
+    };
+    db.payments.push(record);
+    db.saveToDisk();
+    return record;
+  };
+
+  Payment.findOne = function (query = {}) {
+    const exec = async () => {
+      const found = db.payments.filter((item) => {
+        if (query._id && item._id.toString() !== query._id.toString()) return false;
+        if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+        if (query.orderId && item.orderId !== query.orderId) return false;
+        if (query.paymentId && item.paymentId !== query.paymentId) return false;
+        if (query.invoiceId && item.invoiceId !== query.invoiceId) return false;
+        if (query.status && item.status !== query.status) return false;
+        return true;
+      });
+      return found.length ? found[found.length - 1] : null;
+    };
+    return {
+      exec,
+      sort: () => ({ exec, then: (resolve, reject) => exec().then(resolve, reject) }),
+      then: (resolve, reject) => exec().then(resolve, reject)
+    };
+  };
+
+  Payment.findById = function (id) {
+    const exec = async () => {
+      if (!id) return null;
+      return db.payments.find((item) => item._id.toString() === id.toString()) || null;
+    };
+    return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
+  };
+
+  Payment.findByIdAndUpdate = async function (id, update) {
+    const record = db.payments.find((item) => item._id.toString() === id.toString());
+    if (record) {
+      if (update.status) record.status = update.status;
+      if (update.paymentId) record.paymentId = update.paymentId;
+      if (update.signature) record.signature = update.signature;
+      if (update.paymentTime) record.paymentTime = new Date(update.paymentTime);
+      if (update.failureReason !== undefined) record.failureReason = update.failureReason;
+      if (update.invoiceId) record.invoiceId = update.invoiceId;
+      if (update.invoiceGenerated !== undefined) record.invoiceGenerated = update.invoiceGenerated;
+      if (update.invoiceDetails) record.invoiceDetails = update.invoiceDetails;
+      record.updatedAt = new Date();
+      db.saveToDisk();
+    }
+    return record;
+  };
+
+  Payment.findOneAndUpdate = async function (query, update) {
+    const record = await this.findOne(query);
+    if (!record) return null;
+    return this.findByIdAndUpdate(record._id, update);
+  };
+
+  Payment.find = function (query = {}) {
+    const getItems = async () => {
+      return db.payments.filter((item) => {
+        if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+        if (query.status && item.status !== query.status) return false;
+        if (query.plan && item.plan !== query.plan) return false;
+        return true;
+      });
+    };
+    return makeChainableQuery(getItems);
+  };
+
+  Payment.deleteMany = async function (filter = {}) {
+    if (!filter || Object.keys(filter).length === 0) {
+      db.payments = [];
+      db.saveToDisk();
+      return { acknowledged: true };
+    }
+    db.payments = db.payments.filter((p) => {
+      if (filter.userId && p.userId.toString() === filter.userId.toString()) return false;
+      return true;
+    });
+    db.saveToDisk();
+    return { acknowledged: true };
+  };
+
+  // Override Application methods
+  const Application = require('../models/Application');
+  Application.create = async function (doc) {
+    const record = {
+      _id: doc._id || db.generateId(),
+      userId: doc.userId,
+      subscriptionId: doc.subscriptionId || null,
+      planAtSubmission: doc.planAtSubmission,
+      title: doc.title,
+      type: doc.type || 'GENERAL',
+      content: doc.content || '',
+      metadata: doc.metadata || {},
+      status: doc.status || 'SUBMITTED',
+      calendarMonth: doc.calendarMonth,
+      submittedAt: doc.submittedAt ? new Date(doc.submittedAt) : new Date(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      save: async function () {
+        this.updatedAt = new Date();
+        db.saveToDisk();
+        return this;
+      },
+      toObject: function () {
+        return { ...this };
+      }
+    };
+    db.applications.push(record);
+    db.saveToDisk();
+    return record;
+  };
+
+  Application.find = function (query = {}) {
+    const getItems = async () => {
+      return db.applications.filter((item) => {
+        if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+        if (query.status && item.status !== query.status) return false;
+        if (query.calendarMonth && item.calendarMonth !== query.calendarMonth) return false;
+        return true;
+      });
+    };
+    return makeChainableQuery(getItems);
+  };
+
+  Application.findOne = function (query = {}) {
+    const exec = async () => {
+      return db.applications.find((item) => {
+        if (query._id && item._id.toString() !== query._id.toString()) return false;
+        if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+        return true;
+      }) || null;
+    };
+    return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
+  };
+
+  Application.findById = function (id) {
+    const exec = async () => {
+      if (!id) return null;
+      return db.applications.find((item) => item._id.toString() === id.toString()) || null;
+    };
+    return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
+  };
+
+  Application.countDocuments = async function (query = {}) {
+    return db.applications.filter((item) => {
+      if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+      if (query.status && item.status !== query.status) return false;
+      if (query.calendarMonth && item.calendarMonth !== query.calendarMonth) return false;
+      return true;
+    }).length;
+  };
+
+  Application.deleteMany = async function (filter = {}) {
+    if (!filter || Object.keys(filter).length === 0) {
+      db.applications = [];
+      db.saveToDisk();
+      return { acknowledged: true };
+    }
+    db.applications = db.applications.filter((a) => {
+      if (filter.userId && a.userId.toString() === filter.userId.toString()) return false;
       return true;
     });
     db.saveToDisk();
