@@ -59,6 +59,10 @@ const resumeOTPSchema = new mongoose.Schema(
       type: Boolean,
       default: false
     },
+    resumeVersion: {
+      type: Number,
+      default: 1
+    },
     verificationToken: {
       type: String,
       default: null,
@@ -66,6 +70,19 @@ const resumeOTPSchema = new mongoose.Schema(
     },
     verificationTokenExpiresAt: {
       type: Date,
+      default: null
+    },
+    isConsumed: {
+      type: Boolean,
+      default: false,
+      index: true
+    },
+    consumedAt: {
+      type: Date,
+      default: null
+    },
+    consumedForOrderId: {
+      type: String,
       default: null
     },
     action: {

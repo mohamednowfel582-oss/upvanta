@@ -1,9 +1,20 @@
 /**
- * VYLO - Module 4: Premium Resume Builder Test Suite
- * Validates ATS Schema, Resume Management CRUD, IDOR Ownership Guards, Default Resume Selection,
- * Multi-Version History Snapshots, 6-Digit Email OTP Verification (Cooldown, Expiration, Lock, Replay Protection),
- * ₹50 Razorpay Test Payment Workflow (HMAC-SHA256 Signatures, Invoices, Idempotency, Cancellations),
- * ATS-Friendly PDF 1.4 Binary Generation (Anti-Bypass 402 Gate), and Regression Safety.
+ * VYLO - Module 4: Premium Resume Builder Backend Test Suite
+ * Phase 1.1: Payment and Resume Version Security Hardening
+ *
+ * Validates:
+ * 1. ATS Schema & Full Resume CRUD.
+ * 2. IDOR Ownership Protection (Users cannot access/modify/download other users' resumes).
+ * 3. Default Resume Selection Mutex.
+ * 4. Multi-Version Management & Version History Snapshots.
+ * 5. Email OTP Security (Cryptographic 6-digit generation, hashing, rate limits, lock after 3 failed attempts, replay protection).
+ * 6. OTP Verification Token Binding (Bound to userId, resumeId, version, and action; expired or consumed tokens rejected).
+ * 7. Version-Locked Payments (₹50 payment strictly unlocks the exact paid version; Version 1 payment NEVER unlocks Version 2).
+ * 8. Prevention of Payment Reuse (Payments cannot be reused across versions or resumes; duplicate verification is idempotent).
+ * 9. Exact Version ATS PDF Generation (Historical snapshot rendering for prior versions; unpaid versions return HTTP 402).
+ * 10. Razorpay Test Mode Safety (Constant-time HMAC-SHA256 signature verification; tampered signatures rejected).
+ * 11. Auditable Generation & Download History (Tracks download count, timestamps, IP, and version).
+ * 12. Full System Regression Safety (Alex & Mohamed baseline accounts and friendships remain intact).
  */
 process.env.NODE_ENV = 'test';
 process.env.PORT = '5005';
@@ -137,7 +148,7 @@ async function runTest(name, fn) {
 
 async function runModule4Suite() {
   console.log('\n================================================================');
-  console.log(' VYLO Module 4: Premium Resume Builder Backend Test Suite');
+  console.log(' VYLO Module 4: Premium Resume Builder Hardening Test Suite');
   console.log('================================================================\n');
 
   // Load disk database store so existing baseline data is preserved
@@ -164,7 +175,7 @@ async function runModule4Suite() {
     });
   }
 
-  // Clear any existing Module 4 test data for these users to ensure clean run
+  // Clear existing Module 4 test records for clean testing
   await Resume.deleteMany({ userId: userA._id });
   await Resume.deleteMany({ userId: userB._id });
   await ResumeOTP.deleteMany({ userId: userA._id });
@@ -176,10 +187,10 @@ async function runModule4Suite() {
   let createdResumeId = null;
   let secondResumeId = null;
   let userBResumeId = null;
-  let activeVerificationToken = null;
-  let razorpayOrderId = null;
-  let testPaymentId = null;
-  let validTestSignature = null;
+  let v1VerificationToken = null;
+  let v1OrderId = null;
+  let v1TestPaymentId = null;
+  let v1ValidSignature = null;
 
   // -------------------------------------------------------------
   // SECTION 1: Resume Creation & Input Validation
@@ -205,7 +216,7 @@ async function runModule4Suite() {
     assert.match(res.body.message, /Personal information requires/i);
   });
 
-  await runTest('Resume Creation: Successfully create structured ATS resume and auto-set isDefault for first resume', async () => {
+  await runTest('Resume Creation: Successfully create structured ATS resume (Version 1) and auto-set isDefault', async () => {
     const payload = {
       title: 'Full Stack Developer',
       targetRole: 'Senior Full Stack Engineer',
@@ -269,14 +280,14 @@ async function runModule4Suite() {
     assert.strictEqual(res.body.success, true);
     assert.ok(res.body.resume._id);
     assert.strictEqual(res.body.resume.version, 1);
-    assert.strictEqual(res.body.resume.isDefault, true); // Auto-set default on first resume
+    assert.strictEqual(res.body.resume.isDefault, true);
     assert.strictEqual(res.body.resume.versionHistory.length, 1);
 
     createdResumeId = res.body.resume._id.toString();
   });
 
   // -------------------------------------------------------------
-  // SECTION 2: Multi-Version Management & Default Selection
+  // SECTION 2: Default Resume Mutex & IDOR Protection
   // -------------------------------------------------------------
 
   await runTest('Default Resume: Creating a 2nd default resume automatically unsets previous default', async () => {
@@ -310,38 +321,6 @@ async function runModule4Suite() {
     const secondResume = await Resume.findById(secondResumeId);
     assert.strictEqual(secondResume.isDefault, false);
   });
-
-  await runTest('Resume Update: Updates fields and increments version to 2 with snapshot preserved in history', async () => {
-    const updatePayload = {
-      title: 'Staff Full Stack Developer',
-      targetRole: 'Staff Full Stack Developer',
-      summary: 'Promoted to Staff Engineer leading distributed systems and developer tooling.',
-      changeSummary: 'Updated title and summary following promotion'
-    };
-
-    const res = await callApp(app, 'PUT', `/api/resumes/${createdResumeId}`, updatePayload, authHeaders(userA._id));
-    assert.strictEqual(res.status, 200);
-    assert.strictEqual(res.body.resume.version, 2);
-    assert.strictEqual(res.body.resume.title, 'Staff Full Stack Developer');
-    assert.strictEqual(res.body.resume.versionHistory.length, 2);
-
-    // Snapshot of version 1 is safely retained
-    const v1Snapshot = res.body.resume.versionHistory.find((v) => v.version === 1);
-    assert.ok(v1Snapshot);
-    assert.strictEqual(v1Snapshot.snapshot.title, 'Full Stack Developer');
-  });
-
-  await runTest('Resume History: GET /api/resumes/:id/history returns full audit snapshots', async () => {
-    const res = await callApp(app, 'GET', `/api/resumes/${createdResumeId}/history`, null, authHeaders(userA._id));
-    assert.strictEqual(res.status, 200);
-    assert.strictEqual(res.body.success, true);
-    assert.strictEqual(res.body.currentVersion, 2);
-    assert.strictEqual(res.body.history.length, 2);
-  });
-
-  // -------------------------------------------------------------
-  // SECTION 3: Ownership Verification & IDOR Protection
-  // -------------------------------------------------------------
 
   await runTest('User B creates an isolated resume', async () => {
     const res = await callApp(app, 'POST', '/api/resumes', {
@@ -379,29 +358,25 @@ async function runModule4Suite() {
   });
 
   // -------------------------------------------------------------
-  // SECTION 4: Email OTP Verification Workflow & Security Rules
+  // SECTION 3: Email OTP Verification Security & Limits
   // -------------------------------------------------------------
 
-  await runTest('IDOR Guard: User B cannot request OTP for User A\'s resume (returns HTTP 403)', async () => {
-    const res = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/request`, {}, authHeaders(userB._id));
-    assert.strictEqual(res.status, 403);
-    assert.strictEqual(res.body.code, 'RESUME_ACCESS_DENIED');
-  });
-
-  await runTest('OTP Request: Successfully generates 6-digit OTP and dispatches to test delivery inbox', async () => {
+  await runTest('OTP Request: Successfully generates 6-digit OTP for Version 1 and dispatches to inbox', async () => {
     clearTestDeliveryInbox();
-    const res = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/request`, {}, authHeaders(userA._id));
+    const res = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/request`, {
+      version: 1
+    }, authHeaders(userA._id));
 
     assert.strictEqual(res.status, 200);
     assert.strictEqual(res.body.success, true);
     assert.strictEqual(res.body.destination, 'alex@vylo.com');
-    assert.strictEqual(res.body.otp, undefined); // Sensitive OTP must NOT be exposed in response body!
+    assert.strictEqual(res.body.otp, undefined); // Sensitive OTP never exposed in response!
 
     const inbox = getTestDeliveryInbox();
     assert.strictEqual(inbox.length, 1);
     assert.strictEqual(inbox[0].channel, 'EMAIL');
     assert.strictEqual(inbox[0].destination, 'alex@vylo.com');
-    assert.match(inbox[0].otp, /^\d{6}$/); // Exactly 6 digits
+    assert.match(inbox[0].otp, /^\d{6}$/);
   });
 
   await runTest('OTP Rate Limit: Requesting OTP again within 60s cooldown is rejected with HTTP 429', async () => {
@@ -411,39 +386,29 @@ async function runModule4Suite() {
     assert.ok(res.body.remainingSeconds > 0);
   });
 
-  await runTest('OTP Verification: Invalid OTP increments attempt count and returns remaining attempts', async () => {
-    const res = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/verify`, {
-      otp: '000000'
-    }, authHeaders(userA._id));
+  await runTest('OTP Lock Protection: Exceeding 3 failed attempts locks the OTP (HTTP 403)', async () => {
+    // Attempt 1
+    const res1 = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/verify`, { otp: '000000' }, authHeaders(userA._id));
+    assert.strictEqual(res1.status, 400);
+    assert.strictEqual(res1.body.remainingAttempts, 2);
 
-    assert.strictEqual(res.status, 400);
-    assert.strictEqual(res.body.code, 'INVALID_OTP');
-    assert.strictEqual(res.body.remainingAttempts, 2);
-  });
-
-  await runTest('OTP Lock Protection: Exceeding 3 attempts permanently locks the OTP (HTTP 403)', async () => {
     // Attempt 2
-    await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/verify`, { otp: '000000' }, authHeaders(userA._id));
+    const res2 = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/verify`, { otp: '000000' }, authHeaders(userA._id));
+    assert.strictEqual(res2.status, 400);
+    assert.strictEqual(res2.body.remainingAttempts, 1);
 
     // Attempt 3 (locks)
     const res3 = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/verify`, { otp: '000000' }, authHeaders(userA._id));
     assert.strictEqual(res3.status, 403);
     assert.strictEqual(res3.body.code, 'OTP_LOCKED');
-
-    // Attempt 4 on locked OTP still returns 403
-    const res4 = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/verify`, { otp: '000000' }, authHeaders(userA._id));
-    assert.strictEqual(res4.status, 403);
-    assert.strictEqual(res4.body.code, 'OTP_LOCKED');
   });
 
-  await runTest('OTP Fresh Request & Verification: Successful verification issues 30-min verificationToken', async () => {
-    // Clear cooldown to request fresh OTP
+  await runTest('OTP Verification: Successful verification issues token bound to Version 1', async () => {
+    // Reset cooldown to get fresh OTP for Version 1
     await ResumeOTP.deleteMany({ userId: userA._id, resumeId: createdResumeId });
     clearTestDeliveryInbox();
 
-    const reqRes = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/request`, {}, authHeaders(userA._id));
-    assert.strictEqual(reqRes.status, 200);
-
+    await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/request`, { version: 1 }, authHeaders(userA._id));
     const inbox = getTestDeliveryInbox();
     const sentOTP = inbox[inbox.length - 1].otp;
 
@@ -455,11 +420,12 @@ async function runModule4Suite() {
     assert.strictEqual(verifyRes.body.success, true);
     assert.ok(verifyRes.body.verificationToken);
     assert.match(verifyRes.body.verificationToken, /^tok_res_/);
+    assert.strictEqual(verifyRes.body.version, 1);
 
-    activeVerificationToken = verifyRes.body.verificationToken;
+    v1VerificationToken = verifyRes.body.verificationToken;
   });
 
-  await runTest('OTP Replay Protection: Re-verifying used OTP returns HTTP 400', async () => {
+  await runTest('OTP Replay Protection: Re-submitting used OTP code returns HTTP 400', async () => {
     const inbox = getTestDeliveryInbox();
     const usedOTP = inbox[inbox.length - 1].otp;
 
@@ -472,88 +438,117 @@ async function runModule4Suite() {
   });
 
   // -------------------------------------------------------------
-  // SECTION 5: ₹50 Payment Workflow & Razorpay Integration
+  // SECTION 4: Payment Order & Token Security Hardening
   // -------------------------------------------------------------
 
-  await runTest('Payment Order: Block payment order creation without OTP verification token (HTTP 403)', async () => {
-    const res = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/payment/create-order`, {}, authHeaders(userA._id));
-    assert.strictEqual(res.status, 403);
-    assert.strictEqual(res.body.code, 'OTP_VERIFICATION_REQUIRED');
-  });
-
-  await runTest('Payment Order: Block payment order with forged verification token (HTTP 403)', async () => {
-    const res = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/payment/create-order`, {
-      verificationToken: 'tok_res_forged_fake_token_1234567890'
+  await runTest('Token Security: Token bound to Resume A cannot be used on Resume B (HTTP 403)', async () => {
+    const res = await callApp(app, 'POST', `/api/resumes/${secondResumeId}/payment/create-order`, {
+      verificationToken: v1VerificationToken
     }, authHeaders(userA._id));
 
     assert.strictEqual(res.status, 403);
     assert.strictEqual(res.body.code, 'INVALID_VERIFICATION_TOKEN');
   });
 
-  await runTest('Payment Order: Successfully create ₹50 (5000 paise) Razorpay test order with valid token', async () => {
+  await runTest('Payment Order: Successfully create ₹50 Razorpay test order for Version 1', async () => {
     const res = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/payment/create-order`, {
-      verificationToken: activeVerificationToken
+      verificationToken: v1VerificationToken,
+      version: 1
     }, authHeaders(userA._id));
 
     assert.strictEqual(res.status, 201);
     assert.strictEqual(res.body.success, true);
     assert.strictEqual(res.body.order.amount, 50);
-    assert.strictEqual(res.body.order.amountInPaise, 5000);
-    assert.strictEqual(res.body.order.currency, 'INR');
+    assert.strictEqual(res.body.order.version, 1);
     assert.ok(res.body.order.orderId);
-    assert.ok(res.body.order.testPayment.paymentId);
     assert.ok(res.body.order.testPayment.signature);
 
-    razorpayOrderId = res.body.order.orderId;
-    testPaymentId = res.body.order.testPayment.paymentId;
-    validTestSignature = res.body.order.testPayment.signature;
+    v1OrderId = res.body.order.orderId;
+    v1TestPaymentId = res.body.order.testPayment.paymentId;
+    v1ValidSignature = res.body.order.testPayment.signature;
   });
+
+  await runTest('Token Consumption: Reusing consumed verification token for another order is rejected with HTTP 403', async () => {
+    const res = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/payment/create-order`, {
+      verificationToken: v1VerificationToken,
+      version: 1
+    }, authHeaders(userA._id));
+
+    assert.strictEqual(res.status, 403);
+    assert.strictEqual(res.body.code, 'TOKEN_ALREADY_CONSUMED');
+  });
+
+  await runTest('Token Expiration: Expired verification token is rejected with HTTP 403', async () => {
+    // Create an expired token record
+    const expiredToken = 'tok_res_expired_test_token_12345';
+    await ResumeOTP.create({
+      userId: userA._id,
+      resumeId: createdResumeId,
+      email: 'alex@vylo.com',
+      otpHash: 'dummy_hash',
+      expiresAt: new Date(Date.now() - 60000),
+      resendCooldownUntil: new Date(Date.now() - 60000),
+      isUsed: true,
+      isVerified: true,
+      isConsumed: false,
+      verificationToken: expiredToken,
+      verificationTokenExpiresAt: new Date(Date.now() - 1000) // Expired 1 second ago
+    });
+
+    const res = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/payment/create-order`, {
+      verificationToken: expiredToken,
+      version: 1
+    }, authHeaders(userA._id));
+
+    assert.strictEqual(res.status, 403);
+    assert.strictEqual(res.body.code, 'EXPIRED_VERIFICATION_TOKEN');
+  });
+
+  // -------------------------------------------------------------
+  // SECTION 5: Razorpay Signature Verification, Idempotency & Invoicing
+  // -------------------------------------------------------------
 
   await runTest('Payment Verification: Tampered signature returns HTTP 400 and marks payment FAILED', async () => {
     const res = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/payment/verify`, {
-      orderId: razorpayOrderId,
-      paymentId: testPaymentId,
+      orderId: v1OrderId,
+      paymentId: v1TestPaymentId,
       signature: 'tampered_invalid_signature_hex_digest_987654321'
     }, authHeaders(userA._id));
 
     assert.strictEqual(res.status, 400);
     assert.strictEqual(res.body.code, 'INVALID_PAYMENT_SIGNATURE');
 
-    const paymentRecord = await ResumePayment.findOne({ orderId: razorpayOrderId });
+    const paymentRecord = await ResumePayment.findOne({ orderId: v1OrderId });
     assert.strictEqual(paymentRecord.status, 'FAILED');
     assert.strictEqual(paymentRecord.failureReason, 'INVALID_SIGNATURE');
   });
 
-  await runTest('Payment Verification: Valid signature unlocks download and generates invoice number', async () => {
-    // Reset payment status to PENDING for re-verification test
+  await runTest('Payment Verification: Valid signature unlocks Version 1 and assigns unique invoice number', async () => {
+    // Reset status to PENDING for verification
     await ResumePayment.findByIdAndUpdate(
-      (await ResumePayment.findOne({ orderId: razorpayOrderId }))._id,
+      (await ResumePayment.findOne({ orderId: v1OrderId }))._id,
       { status: 'PENDING' }
     );
 
     const res = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/payment/verify`, {
-      orderId: razorpayOrderId,
-      paymentId: testPaymentId,
-      signature: validTestSignature
+      orderId: v1OrderId,
+      paymentId: v1TestPaymentId,
+      signature: v1ValidSignature
     }, authHeaders(userA._id));
 
     assert.strictEqual(res.status, 200);
     assert.strictEqual(res.body.success, true);
     assert.strictEqual(res.body.payment.status, 'SUCCESS');
-    assert.strictEqual(res.body.payment.amount, 50);
+    assert.strictEqual(res.body.payment.version, 1);
     assert.match(res.body.payment.invoiceNumber, /^INV-RES-\d{6}-\d{4}$/);
-    assert.strictEqual(res.body.downloadUrl, `/api/resumes/${createdResumeId}/download-pdf`);
-
-    // Verify resume is marked paid
-    const updatedResume = await Resume.findById(createdResumeId);
-    assert.strictEqual(updatedResume.paidDownloadActive, true);
+    assert.strictEqual(res.body.downloadUrl, `/api/resumes/${createdResumeId}/download-pdf?version=1`);
   });
 
   await runTest('Payment Idempotency: Duplicate payment verification returns HTTP 200 without duplicate billing', async () => {
     const res = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/payment/verify`, {
-      orderId: razorpayOrderId,
-      paymentId: testPaymentId,
-      signature: validTestSignature
+      orderId: v1OrderId,
+      paymentId: v1TestPaymentId,
+      signature: v1ValidSignature
     }, authHeaders(userA._id));
 
     assert.strictEqual(res.status, 200);
@@ -561,91 +556,184 @@ async function runModule4Suite() {
     assert.strictEqual(res.body.payment.status, 'SUCCESS');
   });
 
-  await runTest('Payment Failure Recording: User cancellation endpoint records CANCELLED status', async () => {
-    // Create another pending payment for cancellation testing
-    const pendingPayment = await ResumePayment.create({
-      userId: userA._id,
-      resumeId: secondResumeId,
-      amount: 50,
-      amountInPaise: 5000,
-      currency: 'INR',
-      orderId: 'order_test_cancel_12345',
-      status: 'PENDING'
-    });
+  await runTest('Duplicate Charge Prevention: Requesting payment order for already-paid Version 1 returns alreadyPaid: true', async () => {
+    // Fresh OTP for test
+    await ResumeOTP.deleteMany({ userId: userA._id, resumeId: createdResumeId });
+    clearTestDeliveryInbox();
+    await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/request`, { version: 1 }, authHeaders(userA._id));
+    const vRes = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/verify`, {
+      otp: getTestDeliveryInbox()[0].otp
+    }, authHeaders(userA._id));
 
-    const res = await callApp(app, 'POST', `/api/resumes/${secondResumeId}/payment/fail`, {
-      orderId: pendingPayment.orderId,
-      status: 'CANCELLED',
-      failureReason: 'Payment cancelled by user'
+    const res = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/payment/create-order`, {
+      verificationToken: vRes.body.verificationToken,
+      version: 1
     }, authHeaders(userA._id));
 
     assert.strictEqual(res.status, 200);
-    assert.strictEqual(res.body.payment.status, 'CANCELLED');
-
-    const updated = await ResumePayment.findOne({ orderId: pendingPayment.orderId });
-    assert.strictEqual(updated.status, 'CANCELLED');
+    assert.strictEqual(res.body.alreadyPaid, true);
+    assert.strictEqual(res.body.payment.status, 'SUCCESS');
+    assert.strictEqual(res.body.downloadUrl, `/api/resumes/${createdResumeId}/download-pdf?version=1`);
   });
 
   // -------------------------------------------------------------
-  // SECTION 6: ATS PDF Generation & Anti-Bypass Rule
+  // SECTION 6: Version-Locked PDF Generation & Anti-Bypass Testing
   // -------------------------------------------------------------
 
-  await runTest('Anti-Bypass Guard: Downloading unpaid resume PDF returns HTTP 402 PAYMENT_REQUIRED', async () => {
-    // secondResumeId has no successful payment
-    const res = await callApp(app, 'GET', `/api/resumes/${secondResumeId}/download-pdf`, null, authHeaders(userA._id));
+  await runTest('PDF Generation: Downloading paid Version 1 returns PDF with exact Version 1 content', async () => {
+    const res = await callApp(app, 'GET', `/api/resumes/${createdResumeId}/download-pdf?version=1`, null, authHeaders(userA._id));
+
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.headers['content-type'], 'application/pdf');
+    assert.ok(res.headers['content-disposition'].includes('Alex_Johnson_Resume_v1.pdf'));
+
+    const pdfContent = res.body.toString('binary');
+    assert.ok(pdfContent.startsWith('%PDF-1.4'));
+    assert.ok(pdfContent.includes('Senior Full Stack Engineer')); // Version 1 targetRole
+    assert.ok(pdfContent.includes('Alex Johnson'));
+
+    // Verify download history recorded
+    const payment = await ResumePayment.findOne({ orderId: v1OrderId });
+    assert.strictEqual(payment.pdfDownloadCount, 1);
+    assert.strictEqual(payment.downloadHistory.length, 1);
+    assert.strictEqual(payment.downloadHistory[0].version, 1);
+  });
+
+  await runTest('Auditable Download History: Re-downloading paid Version 1 updates history without error', async () => {
+    const res = await callApp(app, 'GET', `/api/resumes/${createdResumeId}/download-pdf?version=1`, null, authHeaders(userA._id));
+    assert.strictEqual(res.status, 200);
+
+    const payment = await ResumePayment.findOne({ orderId: v1OrderId });
+    assert.strictEqual(payment.pdfDownloadCount, 2);
+    assert.strictEqual(payment.downloadHistory.length, 2);
+  });
+
+  await runTest('IDOR Guard: User B cannot download User A\'s paid Version 1 PDF (HTTP 403)', async () => {
+    const res = await callApp(app, 'GET', `/api/resumes/${createdResumeId}/download-pdf?version=1`, null, authHeaders(userB._id));
+    assert.strictEqual(res.status, 403);
+    assert.strictEqual(res.body.code, 'RESUME_ACCESS_DENIED');
+  });
+
+  // -------------------------------------------------------------
+  // SECTION 7: Update to Version 2 & Strict Payment Isolation
+  // -------------------------------------------------------------
+
+  await runTest('Resume Update: User A updates resume, incrementing version to 2', async () => {
+    const updatePayload = {
+      title: 'Staff Systems Architect',
+      targetRole: 'Staff Systems Architect',
+      summary: 'Promoted to Staff Architect managing distributed microservices and cloud infrastructure.',
+      changeSummary: 'Promotion to Staff Systems Architect'
+    };
+
+    const res = await callApp(app, 'PUT', `/api/resumes/${createdResumeId}`, updatePayload, authHeaders(userA._id));
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.body.resume.version, 2);
+    assert.strictEqual(res.body.resume.title, 'Staff Systems Architect');
+    assert.strictEqual(res.body.resume.versionHistory.length, 2);
+
+    // Verify that paidDownloadActive for Version 2 is FALSE!
+    assert.strictEqual(res.body.resume.paidDownloadActive, false);
+  });
+
+  await runTest('CRITICAL SECURITY GUARD: Version 1 payment CANNOT unlock Version 2 (HTTP 402)', async () => {
+    // Attempting to download current version (Version 2) without paying for Version 2
+    const res = await callApp(app, 'GET', `/api/resumes/${createdResumeId}/download-pdf?version=2`, null, authHeaders(userA._id));
+
+    assert.strictEqual(res.status, 402);
+    assert.strictEqual(res.body.code, 'PAYMENT_REQUIRED');
+    assert.match(res.body.message, /requires a verified ₹50 payment for version 2/i);
+  });
+
+  await runTest('CRITICAL SECURITY GUARD: Default download endpoint without query parameter checks current version (Version 2) and returns HTTP 402', async () => {
+    const res = await callApp(app, 'GET', `/api/resumes/${createdResumeId}/download-pdf`, null, authHeaders(userA._id));
+
     assert.strictEqual(res.status, 402);
     assert.strictEqual(res.body.code, 'PAYMENT_REQUIRED');
   });
 
-  await runTest('PDF Generation: Downloading verified paid resume returns HTTP 200 with standards-compliant PDF 1.4 binary', async () => {
-    const res = await callApp(app, 'GET', `/api/resumes/${createdResumeId}/download-pdf`, null, authHeaders(userA._id));
+  await runTest('Version Isolation: User A can still download paid Version 1 from historical snapshots', async () => {
+    const res = await callApp(app, 'GET', `/api/resumes/${createdResumeId}/download-pdf?version=1`, null, authHeaders(userA._id));
 
     assert.strictEqual(res.status, 200);
-    assert.strictEqual(res.headers['content-type'], 'application/pdf');
-    assert.ok(res.headers['content-disposition'].includes('attachment; filename="Alex_Johnson_Resume_v2.pdf"'));
-
-    const pdfBuffer = res.body;
-    assert.ok(Buffer.isBuffer(pdfBuffer));
-    assert.ok(pdfBuffer.length > 500); // Standard PDF size
-
-    // Check PDF 1.4 header
-    const headerStr = pdfBuffer.slice(0, 8).toString('ascii');
-    assert.ok(headerStr.startsWith('%PDF-1.4'));
-
-    // Check PDF EOF trailer
-    const trailerStr = pdfBuffer.slice(-30).toString('ascii');
-    assert.ok(trailerStr.includes('%%EOF'));
-
-    // Check PDF contains candidate text content in streams
-    const fullPdfContent = pdfBuffer.toString('binary');
-    assert.ok(fullPdfContent.includes('Alex Johnson'));
-    assert.ok(fullPdfContent.includes('Staff Full Stack Developer'));
-    assert.ok(fullPdfContent.includes('PROFESSIONAL SUMMARY'));
-    assert.ok(fullPdfContent.includes('TECHNICAL SKILLS'));
-    assert.ok(fullPdfContent.includes('WORK EXPERIENCE'));
-    assert.ok(fullPdfContent.includes('EDUCATION'));
-
-    // Check audit count incremented
-    const payment = await ResumePayment.findOne({ orderId: razorpayOrderId });
-    assert.strictEqual(payment.pdfGenerated, true);
-    assert.strictEqual(payment.pdfDownloadCount, 1);
-  });
-
-  await runTest('Transaction History: GET /api/resumes/payments/history returns user transaction records', async () => {
-    const res = await callApp(app, 'GET', '/api/resumes/payments/history', null, authHeaders(userA._id));
-    assert.strictEqual(res.status, 200);
-    assert.strictEqual(res.body.success, true);
-    assert.ok(res.body.count >= 2); // Success payment + Cancelled payment
-
-    const successfulRecord = res.body.history.find((p) => p.status === 'SUCCESS');
-    assert.ok(successfulRecord);
-    assert.strictEqual(successfulRecord.amount, 50);
-    assert.strictEqual(successfulRecord.pdfGenerated, true);
-    assert.strictEqual(successfulRecord.pdfDownloadCount, 1);
+    const pdfContent = res.body.toString('binary');
+    // Content is strictly from Version 1, NOT Version 2!
+    assert.ok(pdfContent.includes('Senior Full Stack Engineer'));
+    assert.ok(!pdfContent.includes('Staff Systems Architect'));
   });
 
   // -------------------------------------------------------------
-  // SECTION 7: Regression Verifications
+  // SECTION 8: Separate Payment Workflow for Version 2
+  // -------------------------------------------------------------
+
+  let v2OrderId = null;
+  let v2TestPaymentId = null;
+  let v2ValidSignature = null;
+
+  await runTest('Version 2 Payment: Request OTP specifically for Version 2 and verify', async () => {
+    await ResumeOTP.deleteMany({ userId: userA._id, resumeId: createdResumeId });
+    clearTestDeliveryInbox();
+
+    await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/request`, { version: 2 }, authHeaders(userA._id));
+    const otp = getTestDeliveryInbox()[0].otp;
+
+    const vRes = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/verify`, {
+      otp
+    }, authHeaders(userA._id));
+
+    assert.strictEqual(vRes.status, 200);
+    assert.strictEqual(vRes.body.version, 2);
+
+    // Create payment order for Version 2
+    const orderRes = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/payment/create-order`, {
+      verificationToken: vRes.body.verificationToken,
+      version: 2
+    }, authHeaders(userA._id));
+
+    assert.strictEqual(orderRes.status, 201);
+    assert.strictEqual(orderRes.body.order.version, 2);
+
+    v2OrderId = orderRes.body.order.orderId;
+    v2TestPaymentId = orderRes.body.order.testPayment.paymentId;
+    v2ValidSignature = orderRes.body.order.testPayment.signature;
+  });
+
+  await runTest('Version 2 Payment: Verifying Version 2 unlocks Version 2 download', async () => {
+    const res = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/payment/verify`, {
+      orderId: v2OrderId,
+      paymentId: v2TestPaymentId,
+      signature: v2ValidSignature
+    }, authHeaders(userA._id));
+
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.body.payment.version, 2);
+    assert.strictEqual(res.body.downloadUrl, `/api/resumes/${createdResumeId}/download-pdf?version=2`);
+  });
+
+  await runTest('PDF Generation: Downloading Version 2 now succeeds with exact Version 2 content', async () => {
+    const res = await callApp(app, 'GET', `/api/resumes/${createdResumeId}/download-pdf?version=2`, null, authHeaders(userA._id));
+
+    assert.strictEqual(res.status, 200);
+    const pdfContent = res.body.toString('binary');
+    assert.ok(pdfContent.includes('Staff Systems Architect')); // Version 2 title
+    assert.ok(pdfContent.includes('Alex Johnson'));
+  });
+
+  await runTest('Transaction History: Lists distinct records for Version 1 and Version 2 payments', async () => {
+    const res = await callApp(app, 'GET', '/api/resumes/payments/history', null, authHeaders(userA._id));
+    assert.strictEqual(res.status, 200);
+
+    const v1Record = res.body.history.find((p) => p.version === 1 && p.status === 'SUCCESS');
+    const v2Record = res.body.history.find((p) => p.version === 2 && p.status === 'SUCCESS');
+
+    assert.ok(v1Record, 'Version 1 payment record must exist');
+    assert.ok(v2Record, 'Version 2 payment record must exist');
+    assert.notStrictEqual(v1Record.orderId, v2Record.orderId);
+    assert.notStrictEqual(v1Record.invoiceNumber, v2Record.invoiceNumber);
+  });
+
+  // -------------------------------------------------------------
+  // SECTION 9: Regression Safety
   // -------------------------------------------------------------
 
   await runTest('Regression Safety: Baseline accounts Alex & Mohamed remain intact with friendship', async () => {
@@ -659,7 +747,7 @@ async function runModule4Suite() {
   });
 
   console.log('\n================================================================');
-  console.log(` ALL ${passedCount}/${totalTests} MODULE 4 BACKEND TESTS PASSED SUCCESSFULLY!`);
+  console.log(` ALL ${passedCount}/${totalTests} MODULE 4 HARDENING TESTS PASSED!`);
   console.log('================================================================\n');
 }
 

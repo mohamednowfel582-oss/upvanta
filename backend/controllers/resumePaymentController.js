@@ -58,6 +58,15 @@ exports.requestResumeOTP = async (req, res) => {
       });
     }
 
+    const targetVersion = req.body?.version !== undefined ? parseInt(req.body.version, 10) : (resume.version || 1);
+    if (isNaN(targetVersion) || targetVersion < 1) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_VERSION',
+        message: 'A valid numeric resume version is required.'
+      });
+    }
+
     const now = new Date();
 
     // Check for existing active unexpired OTP to enforce resend cooldown
@@ -99,6 +108,7 @@ exports.requestResumeOTP = async (req, res) => {
     await ResumeOTP.create({
       userId: req.user._id,
       resumeId: resume._id,
+      resumeVersion: targetVersion,
       email: targetEmail.toLowerCase(),
       otpHash,
       expiresAt,
@@ -108,6 +118,7 @@ exports.requestResumeOTP = async (req, res) => {
       isUsed: false,
       isLocked: false,
       isVerified: false,
+      isConsumed: false,
       action: 'RESUME_PAID_DOWNLOAD'
     });
 
@@ -122,6 +133,7 @@ exports.requestResumeOTP = async (req, res) => {
       success: true,
       message: 'Verification OTP sent to your registered email address.',
       destination: targetEmail,
+      version: targetVersion,
       expiresAt,
       cooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS
     });
@@ -248,6 +260,7 @@ exports.verifyResumeOTP = async (req, res) => {
 
     otpRecord.isUsed = true;
     otpRecord.isVerified = true;
+    otpRecord.isConsumed = false;
     otpRecord.verificationToken = verificationToken;
     otpRecord.verificationTokenExpiresAt = tokenExpiry;
 
@@ -257,6 +270,7 @@ exports.verifyResumeOTP = async (req, res) => {
       await ResumeOTP.findByIdAndUpdate(otpRecord._id, {
         isUsed: true,
         isVerified: true,
+        isConsumed: false,
         verificationToken,
         verificationTokenExpiresAt: tokenExpiry
       });
@@ -266,6 +280,7 @@ exports.verifyResumeOTP = async (req, res) => {
       success: true,
       message: 'Email identity verified successfully. You may now proceed to payment.',
       verificationToken,
+      version: otpRecord.resumeVersion || resume.version,
       expiresAt: tokenExpiry
     });
   } catch (error) {
@@ -294,7 +309,7 @@ exports.createResumePaymentOrder = async (req, res) => {
       });
     }
 
-    // Ownership check
+    // Ownership check (IDOR guard)
     if (resume.userId.toString() !== req.user._id.toString()) {
       return res.status(403).json({
         success: false,
@@ -303,7 +318,52 @@ exports.createResumePaymentOrder = async (req, res) => {
       });
     }
 
-    const { verificationToken } = req.body || {};
+    const { verificationToken, version } = req.body || {};
+    const targetVersion = version !== undefined && version !== null ? parseInt(version, 10) : (resume.version || 1);
+
+    if (isNaN(targetVersion) || targetVersion < 1) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_VERSION',
+        message: 'A valid numeric resume version is required.'
+      });
+    }
+
+    // Verify target version exists either as current version or in historical snapshots
+    if (targetVersion > resume.version) {
+      return res.status(404).json({
+        success: false,
+        code: 'VERSION_NOT_FOUND',
+        message: `Resume version ${targetVersion} does not exist.`
+      });
+    }
+
+    // Check if target version is already successfully paid (prevent duplicate charges)
+    if (ResumePayment.findOne) {
+      const existingPayment = await ResumePayment.findOne({
+        userId: req.user._id,
+        resumeId: resume._id,
+        resumeVersion: targetVersion,
+        status: 'SUCCESS'
+      });
+
+      if (existingPayment) {
+        return res.status(200).json({
+          success: true,
+          alreadyPaid: true,
+          message: `Resume version ${targetVersion} is already paid and unlocked.`,
+          payment: {
+            id: existingPayment._id,
+            orderId: existingPayment.orderId,
+            status: existingPayment.status,
+            amount: existingPayment.amount,
+            version: existingPayment.resumeVersion,
+            invoiceNumber: existingPayment.invoiceNumber
+          },
+          downloadUrl: `/api/resumes/${resume._id}/download-pdf?version=${targetVersion}`
+        });
+      }
+    }
 
     if (!verificationToken) {
       return res.status(403).json({
@@ -313,7 +373,7 @@ exports.createResumePaymentOrder = async (req, res) => {
       });
     }
 
-    // Validate verification token
+    // Validate verification token strictly bound to userId, resumeId, and action
     const now = new Date();
     let verifiedOTP = null;
     if (ResumeOTP.findOne) {
@@ -321,21 +381,47 @@ exports.createResumePaymentOrder = async (req, res) => {
         userId: req.user._id,
         resumeId: resume._id,
         verificationToken,
-        isVerified: true,
-        verificationTokenExpiresAt: { $gt: now }
+        action: 'RESUME_PAID_DOWNLOAD'
       });
     }
 
-    if (!verifiedOTP) {
+    if (!verifiedOTP || !verifiedOTP.isVerified) {
       return res.status(403).json({
         success: false,
         code: 'INVALID_VERIFICATION_TOKEN',
-        message: 'Invalid or expired OTP verification token. Please verify your email again.'
+        message: 'Invalid OTP verification token or token not bound to this resume.'
+      });
+    }
+
+    // Check if consumed (single-use anti-replay)
+    if (verifiedOTP.isConsumed) {
+      return res.status(403).json({
+        success: false,
+        code: 'TOKEN_ALREADY_CONSUMED',
+        message: 'This verification token has already been consumed for another payment order. Please request a new OTP.'
+      });
+    }
+
+    // Check expiration
+    if (now > new Date(verifiedOTP.verificationTokenExpiresAt)) {
+      return res.status(403).json({
+        success: false,
+        code: 'EXPIRED_VERIFICATION_TOKEN',
+        message: 'Verification token has expired. Please verify your email again.'
+      });
+    }
+
+    // Check version binding (if bound to a specific version)
+    if (verifiedOTP.resumeVersion && verifiedOTP.resumeVersion !== targetVersion) {
+      return res.status(403).json({
+        success: false,
+        code: 'TOKEN_VERSION_MISMATCH',
+        message: `Verification token was issued for resume version ${verifiedOTP.resumeVersion}, but payment order was requested for version ${targetVersion}.`
       });
     }
 
     // Create Razorpay payment order for exactly ₹50
-    const receipt = `rcpt_res_${resume._id.toString().slice(-6)}_${Date.now()}`;
+    const receipt = `rcpt_res_${resume._id.toString().slice(-6)}_v${targetVersion}_${Date.now()}`;
     const orderResult = await createOrder({
       amountInPaise: RESUME_DOWNLOAD_PRICE_PAISE,
       currency: 'INR',
@@ -343,31 +429,49 @@ exports.createResumePaymentOrder = async (req, res) => {
       notes: {
         userId: req.user._id.toString(),
         resumeId: resume._id.toString(),
-        resumeVersion: resume.version,
+        resumeVersion: targetVersion,
         action: 'RESUME_PDF_DOWNLOAD'
       }
     });
 
-    // Create pending ResumePayment record
+    // Atomically consume token upon order creation
+    verifiedOTP.isConsumed = true;
+    verifiedOTP.consumedAt = now;
+    verifiedOTP.consumedForOrderId = orderResult.order.id;
+
+    if (typeof verifiedOTP.save === 'function') {
+      await verifiedOTP.save();
+    } else if (ResumeOTP.findByIdAndUpdate) {
+      await ResumeOTP.findByIdAndUpdate(verifiedOTP._id, {
+        isConsumed: true,
+        consumedAt: now,
+        consumedForOrderId: orderResult.order.id
+      });
+    }
+
+    // Create pending ResumePayment record bound to version
     const payment = await ResumePayment.create({
       userId: req.user._id,
       resumeId: resume._id,
-      resumeVersion: resume.version,
+      resumeVersion: targetVersion,
       amount: RESUME_DOWNLOAD_PRICE_INR,
       amountInPaise: RESUME_DOWNLOAD_PRICE_PAISE,
       currency: 'INR',
       orderId: orderResult.order.id,
       status: 'PENDING',
-      otpVerificationToken: verificationToken
+      otpVerificationToken: verificationToken,
+      downloadHistory: []
     });
 
-    // Generate precalculated test signature payload for sandbox/test modal
+    // Generate precalculated test signature payload for test mode
     const testPaymentId = `pay_res_test_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     const testSignature = generateTestSignature(orderResult.order.id, testPaymentId);
 
+    const isTestMode = process.env.NODE_ENV !== 'production';
+
     return res.status(201).json({
       success: true,
-      message: '₹50 Resume payment order created successfully.',
+      message: `₹50 Resume payment order created successfully for version ${targetVersion}.`,
       order: {
         id: orderResult.order.id,
         orderId: orderResult.order.id,
@@ -376,11 +480,15 @@ exports.createResumePaymentOrder = async (req, res) => {
         currency: 'INR',
         keyId: getPublicKeyId(),
         resumeId: resume._id,
-        version: resume.version,
-        testPayment: {
-          paymentId: testPaymentId,
-          signature: testSignature
-        }
+        version: targetVersion,
+        ...(isTestMode
+          ? {
+              testPayment: {
+                paymentId: testPaymentId,
+                signature: testSignature
+              }
+            }
+          : {})
       },
       verificationToken
     });
@@ -444,21 +552,30 @@ exports.verifyResumePayment = async (req, res) => {
       });
     }
 
+    // Verify payment is bound to this resume
+    if (payment.resumeId.toString() !== resume._id.toString()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Payment order does not match this resume.'
+      });
+    }
+
     // Idempotency: If already verified, return successful activation without re-charging
     if (payment.status === 'SUCCESS') {
       return res.status(200).json({
         success: true,
-        message: 'Payment was previously verified. Premium ATS resume PDF is unlocked.',
+        message: `Payment was previously verified. Version ${payment.resumeVersion} of ATS resume PDF is unlocked.`,
         payment: {
           id: payment._id,
           orderId: payment.orderId,
           paymentId: payment.paymentId,
+          version: payment.resumeVersion,
           status: payment.status,
           amount: payment.amount,
           invoiceNumber: payment.invoiceNumber,
           paidAt: payment.paymentTime
         },
-        downloadUrl: `/api/resumes/${resume._id}/download-pdf`
+        downloadUrl: `/api/resumes/${resume._id}/download-pdf?version=${payment.resumeVersion}`
       });
     }
 
@@ -493,7 +610,7 @@ exports.verifyResumePayment = async (req, res) => {
       });
     }
 
-    // Valid Payment: Activate download and assign unique invoice number
+    // Valid Payment: Activate download for this exact resumeVersion and assign unique invoice number
     const now = new Date();
     const yearMonth = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
     const invoiceNumber = `INV-RES-${yearMonth}-${String(invoiceCounter++).padStart(4, '0')}`;
@@ -516,32 +633,43 @@ exports.verifyResumePayment = async (req, res) => {
       });
     }
 
-    // Mark resume as paid
-    resume.paidDownloadActive = true;
-    resume.paidPaymentId = payment._id;
+    // Version-aware resume unlock
+    if (!Array.isArray(resume.paidVersions)) {
+      resume.paidVersions = [];
+    }
+    if (!resume.paidVersions.includes(payment.resumeVersion)) {
+      resume.paidVersions.push(payment.resumeVersion);
+    }
+    // If the payment is for the current version, mark paidDownloadActive
+    if (resume.version === payment.resumeVersion) {
+      resume.paidDownloadActive = true;
+      resume.paidPaymentId = payment._id;
+    }
 
     if (typeof resume.save === 'function') {
       await resume.save();
     } else if (Resume.findByIdAndUpdate) {
       await Resume.findByIdAndUpdate(resume._id, {
-        paidDownloadActive: true,
-        paidPaymentId: payment._id
+        paidVersions: resume.paidVersions,
+        paidDownloadActive: resume.paidDownloadActive,
+        paidPaymentId: resume.paidPaymentId
       });
     }
 
     return res.status(200).json({
       success: true,
-      message: 'Payment verified successfully. Premium ATS resume PDF unlocked.',
+      message: `Payment verified successfully. Version ${payment.resumeVersion} of ATS resume PDF unlocked.`,
       payment: {
         id: payment._id,
         orderId: payment.orderId,
         paymentId: payment.paymentId,
+        version: payment.resumeVersion,
         status: payment.status,
         amount: payment.amount,
         invoiceNumber,
         paidAt: now
       },
-      downloadUrl: `/api/resumes/${resume._id}/download-pdf`
+      downloadUrl: `/api/resumes/${resume._id}/download-pdf?version=${payment.resumeVersion}`
     });
   } catch (error) {
     console.error('Error verifying resume payment:', error);
@@ -609,7 +737,7 @@ exports.handleResumePaymentFailure = async (req, res) => {
 
 /**
  * 6. Generate & Download Paid ATS Resume PDF
- * Requires verified payment before generating (anti-bypass rule)
+ * Requires verified payment for the exact resume version before generating (anti-bypass rule)
  * @route GET /api/resumes/:id/download-pdf
  */
 exports.downloadResumePDF = async (req, res) => {
@@ -632,44 +760,101 @@ exports.downloadResumePDF = async (req, res) => {
       });
     }
 
-    // Check if verified payment exists for this resume
+    const requestedVersion = req.query.version !== undefined ? parseInt(req.query.version, 10) : (resume.version || 1);
+
+    if (isNaN(requestedVersion) || requestedVersion < 1) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_VERSION',
+        message: 'Invalid resume version requested.'
+      });
+    }
+
+    // Check if verified payment exists for this exact resume version
     let successfulPayment = null;
     if (ResumePayment.findOne) {
       successfulPayment = await ResumePayment.findOne({
         userId: req.user._id,
         resumeId: resume._id,
+        resumeVersion: requestedVersion,
         status: 'SUCCESS'
       });
     }
 
-    if (!successfulPayment && !resume.paidDownloadActive) {
+    if (!successfulPayment) {
       return res.status(402).json({
         success: false,
         code: 'PAYMENT_REQUIRED',
-        message: 'Premium ATS resume PDF generation requires a verified ₹50 payment and email OTP verification.'
+        message: `Premium ATS resume PDF generation requires a verified ₹50 payment for version ${requestedVersion}.`
       });
     }
 
-    // Generate ATS-compliant PDF buffer
-    const pdfBuffer = generateATSResumePDF(resume);
+    // Resolve exact version data to render
+    let targetResumeData = null;
+    if (requestedVersion === resume.version) {
+      targetResumeData = resume;
+    } else {
+      // Look up version in historical snapshots
+      const historicalSnapshot = Array.isArray(resume.versionHistory)
+        ? resume.versionHistory.find((vh) => vh.version === requestedVersion)
+        : null;
 
-    // Update download audit count
-    if (successfulPayment) {
-      successfulPayment.pdfGenerated = true;
-      successfulPayment.pdfDownloadCount = (successfulPayment.pdfDownloadCount || 0) + 1;
-      if (typeof successfulPayment.save === 'function') {
-        await successfulPayment.save();
-      } else if (ResumePayment.findByIdAndUpdate) {
-        await ResumePayment.findByIdAndUpdate(successfulPayment._id, {
-          pdfGenerated: true,
-          pdfDownloadCount: successfulPayment.pdfDownloadCount
+      if (!historicalSnapshot) {
+        return res.status(404).json({
+          success: false,
+          code: 'VERSION_NOT_FOUND',
+          message: `Snapshot for resume version ${requestedVersion} not found.`
         });
       }
+
+      // Reconstruct resume data matching the historical snapshot
+      const snap = historicalSnapshot.snapshot || {};
+      targetResumeData = {
+        title: snap.title || resume.title,
+        targetRole: snap.targetRole || resume.targetRole,
+        version: requestedVersion,
+        personalInfo: snap.personalInfo || resume.personalInfo,
+        summary: snap.summary || '',
+        education: snap.education || [],
+        skills: snap.skills || [],
+        experience: snap.experience || [],
+        projects: snap.projects || [],
+        certifications: snap.certifications || [],
+        achievements: snap.achievements || [],
+        languages: snap.languages || [],
+        customSections: snap.customSections || []
+      };
     }
 
-    const cleanCandidateName = (resume.personalInfo?.fullName || 'Candidate')
+    // Generate ATS-compliant PDF buffer for the exact version
+    const pdfBuffer = generateATSResumePDF(targetResumeData);
+
+    // Update download audit count & history
+    successfulPayment.pdfGenerated = true;
+    successfulPayment.pdfDownloadCount = (successfulPayment.pdfDownloadCount || 0) + 1;
+    if (!Array.isArray(successfulPayment.downloadHistory)) {
+      successfulPayment.downloadHistory = [];
+    }
+    successfulPayment.downloadHistory.push({
+      downloadedAt: new Date(),
+      ip: req.ip || req.connection?.remoteAddress || '',
+      userAgent: req.headers['user-agent'] || '',
+      version: requestedVersion
+    });
+
+    if (typeof successfulPayment.save === 'function') {
+      await successfulPayment.save();
+    } else if (ResumePayment.findByIdAndUpdate) {
+      await ResumePayment.findByIdAndUpdate(successfulPayment._id, {
+        pdfGenerated: true,
+        pdfDownloadCount: successfulPayment.pdfDownloadCount,
+        downloadHistory: successfulPayment.downloadHistory
+      });
+    }
+
+    const cleanCandidateName = (targetResumeData.personalInfo?.fullName || 'Candidate')
       .replace(/[^a-zA-Z0-9_-]/g, '_');
-    const filename = `${cleanCandidateName}_Resume_v${resume.version || 1}.pdf`;
+    const filename = `${cleanCandidateName}_Resume_v${requestedVersion}.pdf`;
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);

@@ -220,8 +220,19 @@ class MockDatabase {
         }
       });
     }
-    rehydrateCollection(this.resumeOtps, ['expiresAt', 'resendCooldownUntil', 'verificationTokenExpiresAt', 'createdAt', 'updatedAt']);
+    rehydrateCollection(this.resumeOtps, ['expiresAt', 'resendCooldownUntil', 'verificationTokenExpiresAt', 'consumedAt', 'createdAt', 'updatedAt']);
     rehydrateCollection(this.resumePayments, ['paymentTime', 'createdAt', 'updatedAt']);
+    if (Array.isArray(this.resumePayments)) {
+      this.resumePayments.forEach((p) => {
+        if (Array.isArray(p.downloadHistory)) {
+          p.downloadHistory.forEach((d) => {
+            if (d && d.downloadedAt && typeof d.downloadedAt === 'string') {
+              d.downloadedAt = new Date(d.downloadedAt);
+            }
+          });
+        }
+      });
+    }
 
     if (Array.isArray(this.follows)) {
       this.follows.forEach((f) => {
@@ -1880,6 +1891,7 @@ function setupMockMongoose() {
       customSections: doc.customSections || [],
       versionHistory: doc.versionHistory || [],
       paidDownloadActive: doc.paidDownloadActive || false,
+      paidVersions: doc.paidVersions || [],
       paidPaymentId: doc.paidPaymentId || null,
       createdAt: doc.createdAt ? new Date(doc.createdAt) : new Date(),
       updatedAt: doc.updatedAt ? new Date(doc.updatedAt) : new Date()
@@ -2016,6 +2028,10 @@ function setupMockMongoose() {
       isUsed: doc.isUsed || false,
       isLocked: doc.isLocked || false,
       isVerified: doc.isVerified || false,
+      resumeVersion: doc.resumeVersion || 1,
+      isConsumed: doc.isConsumed || false,
+      consumedAt: doc.consumedAt ? new Date(doc.consumedAt) : null,
+      consumedForOrderId: doc.consumedForOrderId || null,
       verificationToken: doc.verificationToken || null,
       verificationTokenExpiresAt: doc.verificationTokenExpiresAt ? new Date(doc.verificationTokenExpiresAt) : null,
       action: doc.action || 'RESUME_PAID_DOWNLOAD',
@@ -2037,6 +2053,9 @@ function setupMockMongoose() {
         if (query.isUsed !== undefined && item.isUsed !== query.isUsed) return false;
         if (query.isLocked !== undefined && item.isLocked !== query.isLocked) return false;
         if (query.isVerified !== undefined && item.isVerified !== query.isVerified) return false;
+        if (query.isConsumed !== undefined && item.isConsumed !== query.isConsumed) return false;
+        if (query.resumeVersion !== undefined && item.resumeVersion !== query.resumeVersion) return false;
+        if (query.action && item.action !== query.action) return false;
         if (query.verificationToken && item.verificationToken !== query.verificationToken) return false;
         if (query.resendCooldownUntil && query.resendCooldownUntil.$gt) {
           if (!item.resendCooldownUntil || item.resendCooldownUntil <= query.resendCooldownUntil.$gt) return false;
@@ -2126,6 +2145,7 @@ function setupMockMongoose() {
       otpVerificationToken: doc.otpVerificationToken || null,
       pdfGenerated: doc.pdfGenerated || false,
       pdfDownloadCount: doc.pdfDownloadCount || 0,
+      downloadHistory: doc.downloadHistory || [],
       paymentTime: doc.paymentTime ? new Date(doc.paymentTime) : null,
       createdAt: doc.createdAt ? new Date(doc.createdAt) : new Date(),
       updatedAt: doc.updatedAt ? new Date(doc.updatedAt) : new Date()
@@ -2142,6 +2162,7 @@ function setupMockMongoose() {
         if (query._id && item._id.toString() !== query._id.toString()) return false;
         if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
         if (query.resumeId && item.resumeId.toString() !== query.resumeId.toString()) return false;
+        if (query.resumeVersion !== undefined && item.resumeVersion !== query.resumeVersion) return false;
         if (query.orderId && item.orderId !== query.orderId) return false;
         if (query.paymentId && item.paymentId !== query.paymentId) return false;
         if (query.status && item.status !== query.status) return false;

@@ -284,6 +284,10 @@ exports.updateResume = async (req, res) => {
       resume.isDefault = true;
     }
 
+    // Version security: incrementing version requires a separate ₹50 payment for the new version
+    resume.paidDownloadActive = Array.isArray(resume.paidVersions) && resume.paidVersions.includes(resume.version);
+    resume.paidPaymentId = null;
+
     if (typeof resume.save === 'function') {
       await resume.save();
     } else if (Resume.findByIdAndUpdate) {

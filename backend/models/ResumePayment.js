@@ -84,13 +84,22 @@ const resumePaymentSchema = new mongoose.Schema(
     pdfDownloadCount: {
       type: Number,
       default: 0
-    }
+    },
+    downloadHistory: [
+      {
+        downloadedAt: { type: Date, default: Date.now },
+        ip: { type: String, default: '' },
+        userAgent: { type: String, default: '' },
+        version: { type: Number, default: 1 }
+      }
+    ]
   },
   {
     timestamps: true
   }
 );
 
+resumePaymentSchema.index({ userId: 1, resumeId: 1, resumeVersion: 1, status: 1 });
 resumePaymentSchema.index({ userId: 1, resumeId: 1, status: 1 });
 
 module.exports = mongoose.model('ResumePayment', resumePaymentSchema);

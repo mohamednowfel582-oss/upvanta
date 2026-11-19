@@ -158,6 +158,9 @@ const resumeSchema = new mongoose.Schema(
       type: Boolean,
       default: false
     },
+    paidVersions: [{
+      type: Number
+    }],
     paidPaymentId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'ResumePayment',
