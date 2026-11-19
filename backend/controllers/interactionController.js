@@ -351,10 +351,17 @@ exports.sharePost = async (req, res) => {
     const { hashtags, mentions } = parseContentTags(commentary);
     const mentionedUserIds = await resolveMentionedUserIds(mentions);
 
+    // Fetch original author details for quote repost embedding
+    let origAuthor = null;
+    if (originalPost.author) {
+      origAuthor = await User.findById(originalPost.author);
+    }
+    const origAuthorName = origAuthor ? (origAuthor.name || origAuthor.channelName) : 'User';
+
     // Create shared post
     const sharedPost = await Post.create({
       author: req.user._id,
-      content: commentary.trim() || `Shared post by ${originalPost.author}`,
+      content: commentary.trim() || `Shared post by ${origAuthorName}`,
       originalPostId: originalPost._id,
       mediaType: originalPost.mediaType,
       mediaUrls: originalPost.mediaUrls,
@@ -379,10 +386,25 @@ exports.sharePost = async (req, res) => {
       });
     }
 
+    const sharedPostObj = typeof sharedPost.toObject === 'function' ? sharedPost.toObject() : { ...sharedPost };
+    sharedPostObj.originalPost = {
+      _id: originalPost._id,
+      content: originalPost.content,
+      mediaType: originalPost.mediaType,
+      mediaUrls: originalPost.mediaUrls,
+      author: origAuthor ? {
+        _id: origAuthor._id,
+        name: origAuthor.name,
+        channelName: origAuthor.channelName,
+        avatar: origAuthor.avatar
+      } : originalPost.author,
+      createdAt: originalPost.createdAt
+    };
+
     return res.status(201).json({
       success: true,
       message: 'Post shared successfully.',
-      sharedPost
+      sharedPost: sharedPostObj
     });
   } catch (error) {
     console.error('Error sharing post:', error);

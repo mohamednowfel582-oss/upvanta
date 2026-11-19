@@ -154,6 +154,194 @@ async function runAcceptanceSuite() {
     assert.strictEqual(typeof alex.comparePassword, 'function');
   });
 
+  await runTest('Phase 1.4: Atomic writes produce .bak backup and update target store safely', async () => {
+    const storePath = path.join(__dirname, '../data/mock-db-store.json');
+    const bakPath = path.join(__dirname, '../data/mock-db-store.json.bak');
+    const tmpPath = path.join(__dirname, '../data/mock-db-store.json.tmp');
+
+    // Force save to disk to trigger atomic write flow
+    db.saveToDisk({ force: true });
+
+    assert.ok(fs.existsSync(storePath), 'Primary store file must exist');
+    assert.ok(fs.existsSync(bakPath), 'Backup store file (.bak) must exist after atomic write');
+    assert.strictEqual(fs.existsSync(tmpPath), false, 'Temporary write file (.tmp) must be cleaned up');
+  });
+
+  await runTest('Phase 1.5: Interrupted or corrupted writes cleanly recover from backup (.bak)', async () => {
+    const storePath = path.join(__dirname, '../data/mock-db-store.json');
+    const bakPath = path.join(__dirname, '../data/mock-db-store.json.bak');
+
+    // Ensure valid backup exists
+    assert.ok(fs.existsSync(bakPath), 'Backup file must exist for recovery');
+
+    // Simulate an interrupted/corrupted primary file write
+    fs.writeFileSync(storePath, '{"users": [ {"broken": true, "truncated": ', 'utf8');
+
+    // Attempt reload - should detect corrupted JSON and recover seamlessly from .bak
+    db.reset();
+    const loaded = db.loadFromDisk();
+    assert.strictEqual(loaded, true, 'loadFromDisk must return true after recovering from .bak');
+    assert.ok(db.users.length >= 2, 'Users must be restored from backup');
+    const recoveredAlex = db.users.find((u) => u.email === 'alex@vylo.com');
+    assert.ok(recoveredAlex, 'Alex account must be restored from backup');
+
+    // Ensure the primary file was restored with valid JSON
+    const primaryContent = JSON.parse(fs.readFileSync(storePath, 'utf8'));
+    assert.ok(Array.isArray(primaryContent.users));
+  });
+
+  await runTest('Phase 1.6: Multi-mutation persistence across all 9 entities survives full restart', async () => {
+    const testUserId = db.generateId();
+    const testPostId = db.generateId();
+    const testCommentId = db.generateId();
+    const testFriendshipId = db.generateId();
+    const testFollowId = db.generateId();
+    const testNotifId = db.generateId();
+    const testReportId = db.generateId();
+    const testOtpId = db.generateId();
+    const testHistoryId = db.generateId();
+
+    // 1. User with bookmarks (savedPosts)
+    await User.create({
+      _id: testUserId,
+      name: 'Persistence Verify User',
+      email: 'persist_verify@vylo.com',
+      password: 'Password123'
+    });
+    await User.findByIdAndUpdate(testUserId, { savedPosts: [testPostId] });
+
+    // 2. Post with likes and tags
+    await Post.create({
+      _id: testPostId,
+      author: testUserId,
+      content: 'Multi-entity persistence post! #persist',
+      hashtags: ['persist'],
+      likes: [testUserId],
+      likesCount: 1,
+      privacy: 'PUBLIC'
+    });
+
+    // 3. Comment
+    await PostComment.create({
+      _id: testCommentId,
+      postId: testPostId,
+      author: testUserId,
+      content: 'Persistence comment check'
+    });
+
+    // 4. Friendship
+    await Friendship.create({
+      _id: testFriendshipId,
+      requester: testUserId,
+      recipient: '507f1f77bcf86cd700000001',
+      status: 'ACCEPTED'
+    });
+
+    // 5. Follow
+    await Follow.create({
+      _id: testFollowId,
+      followerId: testUserId,
+      followingId: '507f1f77bcf86cd700000001'
+    });
+
+    // 6. Notification
+    await Notification.create({
+      _id: testNotifId,
+      recipient: testUserId,
+      sender: '507f1f77bcf86cd700000001',
+      type: 'POST_LIKE',
+      entityId: testPostId,
+      entityModel: 'Post',
+      message: 'Someone liked your post'
+    });
+
+    // 7. Report
+    await PostReport.create({
+      _id: testReportId,
+      postId: testPostId,
+      reporterId: '507f1f77bcf86cd700000001',
+      reason: 'SPAM',
+      description: 'Testing persistence of reports'
+    });
+
+    // 8. PasswordResetOTP
+    const PasswordResetOTP = require('../models/PasswordResetOTP');
+    await PasswordResetOTP.create({
+      _id: testOtpId,
+      userId: testUserId,
+      otpHash: 'hashedotp123',
+      resetMethod: 'EMAIL',
+      targetDestination: 'persist_verify@vylo.com',
+      expiresAt: new Date(Date.now() + 600000),
+      resendCooldownUntil: new Date()
+    });
+
+    // 9. PasswordResetHistory
+    const PasswordResetHistory = require('../models/PasswordResetHistory');
+    await PasswordResetHistory.create({
+      _id: testHistoryId,
+      userId: testUserId,
+      verificationStatus: 'SUCCESS',
+      ipAddress: '127.0.0.1',
+      resetMethod: 'EMAIL'
+    });
+
+    // Force atomic save
+    db.saveToDisk({ force: true });
+
+    // Simulate backend restart by wiping memory completely
+    db.reset();
+    assert.strictEqual(db.users.length, 0);
+    assert.strictEqual(db.posts.length, 0);
+    assert.strictEqual(db.comments.length, 0);
+
+    // Rehydrate from disk
+    db.loadFromDisk();
+
+    // Verify all 9 entities exist and are fully populated
+    const user = await User.findById(testUserId);
+    assert.ok(user, 'User must survive restart');
+    assert.ok(user.savedPosts.includes(testPostId), 'Bookmarks (savedPosts) must survive restart');
+
+    const post = await Post.findById(testPostId);
+    assert.ok(post, 'Post must survive restart');
+    assert.ok(post.likes.includes(testUserId), 'Post likes must survive restart');
+
+    const comment = await PostComment.findById(testCommentId);
+    assert.ok(comment, 'Comment must survive restart');
+
+    const friendship = await Friendship.findById(testFriendshipId);
+    assert.ok(friendship, 'Friendship must survive restart');
+    assert.strictEqual(friendship.status, 'ACCEPTED');
+
+    const follow = await Follow.findOne({ followerId: testUserId });
+    assert.ok(follow, 'Follow record must survive restart');
+
+    const notif = await Notification.findById(testNotifId);
+    assert.ok(notif, 'Notification must survive restart');
+
+    const report = await PostReport.findOne({ postId: testPostId });
+    assert.ok(report, 'Report must survive restart');
+
+    const otp = await PasswordResetOTP.findOne({ userId: testUserId });
+    assert.ok(otp, 'OTP record must survive restart');
+
+    const history = await PasswordResetHistory.findOne({ userId: testUserId });
+    assert.ok(history, 'Audit history must survive restart');
+
+    // Clean up temporary persistence test records so disk store remains pristine
+    db.users = db.users.filter((u) => u._id.toString() !== testUserId.toString() && !u.email.includes('persist_verify'));
+    db.posts = db.posts.filter((p) => p._id.toString() !== testPostId.toString());
+    db.comments = db.comments.filter((c) => c._id.toString() !== testCommentId.toString());
+    db.friendships = db.friendships.filter((f) => f._id.toString() !== testFriendshipId.toString());
+    db.follows = db.follows.filter((f) => f._id.toString() !== testFollowId.toString());
+    db.notifications = db.notifications.filter((n) => n._id.toString() !== testNotifId.toString());
+    db.reports = db.reports.filter((r) => r._id.toString() !== testReportId.toString());
+    db.otps = db.otps.filter((o) => o._id.toString() !== testOtpId.toString());
+    db.histories = db.histories.filter((h) => h._id.toString() !== testHistoryId.toString());
+    db.saveToDisk({ force: true });
+  });
+
   // Setup fresh isolated test users for subsequent functional testing
   db.reset();
   const authorUser = await User.create({
@@ -230,6 +418,9 @@ async function runAcceptanceSuite() {
     assert.strictEqual(res.body.sharedPost.originalPostId.toString(), originalPublicPost._id.toString());
     assert.ok(res.body.sharedPost.content.includes('Insightful thoughts'));
     assert.ok(res.body.sharedPost.hashtags.includes('repost'));
+    assert.ok(res.body.sharedPost.originalPost, 'Shared post response must contain populated originalPost object');
+    assert.strictEqual(res.body.sharedPost.originalPost.content, originalPublicPost.content);
+    assert.ok(res.body.sharedPost.originalPost.author, 'Original post author details must be present');
     sharedQuotePost = res.body.sharedPost;
   });
 
@@ -540,10 +731,112 @@ async function runAcceptanceSuite() {
     assert.strictEqual(followAfter, null);
   });
 
+  await runTest('Phase 2D.4: Follow and following endpoints return accurate counts and user objects', async () => {
+    // Follow Author again to inspect follower/following endpoints
+    await callApp(app, 'POST', `/api/public-space/follow/${authorUser._id}`, null, authHeaders(strangerUser._id));
+
+    // Inspect author's followers
+    const followersRes = await callApp(app, 'GET', `/api/public-space/followers/${authorUser._id}`);
+    assert.strictEqual(followersRes.status, 200);
+    assert.strictEqual(followersRes.body.count, 1);
+    assert.ok(followersRes.body.followers.length >= 1);
+    const followerItem = followersRes.body.followers[0];
+    assert.strictEqual(followerItem._id.toString(), strangerUser._id.toString());
+    assert.strictEqual(followerItem.id.toString(), strangerUser._id.toString());
+    assert.ok(followerItem.follower, 'Must provide nested follower object for cross-compatibility');
+
+    // Inspect stranger's following list
+    const followingRes = await callApp(app, 'GET', `/api/public-space/following/${strangerUser._id}`);
+    assert.strictEqual(followingRes.status, 200);
+    assert.strictEqual(followingRes.body.count, 1);
+    assert.ok(followingRes.body.following.length >= 1);
+    const followingItem = followingRes.body.following[0];
+    assert.strictEqual(followingItem._id.toString(), authorUser._id.toString());
+    assert.strictEqual(followingItem.id.toString(), authorUser._id.toString());
+    assert.ok(followingItem.following, 'Must provide nested following object for cross-compatibility');
+
+    // Cleanup: unfollow
+    await callApp(app, 'POST', `/api/public-space/follow/${authorUser._id}`, null, authHeaders(strangerUser._id));
+    const followersClean = await callApp(app, 'GET', `/api/public-space/followers/${authorUser._id}`);
+    assert.strictEqual(followersClean.body.count, 0);
+  });
+
+  await runTest('Phase 2D.5: Feed pagination - For You feed page 1 and page 2 are disjoint without duplicates', async () => {
+    // Generate distinct public posts
+    for (let i = 1; i <= 8; i++) {
+      await Post.create({
+        author: friendUser._id,
+        content: `Pagination test post ${i} for feed verification ${Date.now()}`,
+        privacy: 'PUBLIC',
+        status: 'ACTIVE',
+        createdAt: new Date(Date.now() - i * 1000)
+      });
+    }
+
+    const p1 = await callApp(app, 'GET', '/api/public-space/feed/for-you?page=1&limit=3', null, authHeaders(authorUser._id));
+    const p2 = await callApp(app, 'GET', '/api/public-space/feed/for-you?page=2&limit=3', null, authHeaders(authorUser._id));
+
+    assert.strictEqual(p1.status, 200);
+    assert.strictEqual(p2.status, 200);
+    assert.strictEqual(p1.body.posts.length, 3);
+    assert.strictEqual(p2.body.posts.length, 3);
+
+    const p1Ids = p1.body.posts.map((p) => p._id.toString());
+    const p2Ids = p2.body.posts.map((p) => p._id.toString());
+    const intersection = p1Ids.filter((id) => p2Ids.includes(id));
+    assert.strictEqual(intersection.length, 0, 'Page 1 and Page 2 must not contain any duplicate post IDs');
+  });
+
+  await runTest('Phase 2D.6: Feed pagination - Friends & Following feed page 1 and page 2 are disjoint without duplicates', async () => {
+    const p1 = await callApp(app, 'GET', '/api/public-space/feed/friends-following?page=1&limit=2', null, authHeaders(authorUser._id));
+    const p2 = await callApp(app, 'GET', '/api/public-space/feed/friends-following?page=2&limit=2', null, authHeaders(authorUser._id));
+
+    assert.strictEqual(p1.status, 200);
+    assert.strictEqual(p2.status, 200);
+    assert.strictEqual(p1.body.posts.length, 2);
+    assert.strictEqual(p2.body.posts.length, 2);
+
+    const p1Ids = p1.body.posts.map((p) => p._id.toString());
+    const p2Ids = p2.body.posts.map((p) => p._id.toString());
+    const intersection = p1Ids.filter((id) => p2Ids.includes(id));
+    assert.strictEqual(intersection.length, 0, 'Friends feed Page 1 and Page 2 must not contain duplicate post IDs');
+  });
+
+  await runTest('Phase 2D.7: Feed pagination - Saved posts feed page 1 and page 2 are disjoint without duplicates', async () => {
+    // Create 4 dedicated active public posts to bookmark for authorUser
+    const savedIds = [];
+    for (let i = 1; i <= 4; i++) {
+      const sp = await Post.create({
+        author: friendUser._id,
+        content: `Dedicated saved test post ${i} ${Date.now()}`,
+        privacy: 'PUBLIC',
+        status: 'ACTIVE',
+        createdAt: new Date(Date.now() - i * 500)
+      });
+      savedIds.push(sp._id);
+    }
+    await User.findByIdAndUpdate(authorUser._id, { savedPosts: savedIds });
+
+    const p1 = await callApp(app, 'GET', '/api/public-space/feed/saved?page=1&limit=2', null, authHeaders(authorUser._id));
+    const p2 = await callApp(app, 'GET', '/api/public-space/feed/saved?page=2&limit=2', null, authHeaders(authorUser._id));
+
+    assert.strictEqual(p1.status, 200);
+    assert.strictEqual(p2.status, 200);
+    assert.strictEqual(p1.body.posts.length, 2);
+    assert.strictEqual(p2.body.posts.length, 2);
+
+    const p1Ids = p1.body.posts.map((p) => p._id.toString());
+    const p2Ids = p2.body.posts.map((p) => p._id.toString());
+    const intersection = p1Ids.filter((id) => p2Ids.includes(id));
+    assert.strictEqual(intersection.length, 0, 'Saved feed Page 1 and Page 2 must not contain duplicate post IDs');
+  });
+
   // ---------------------------------------------------------------
   // Suite 6: Post Metadata, Idempotency & Validation (Phase 2E)
   // ---------------------------------------------------------------
   console.log('\n--- Suite 6: Post Metadata, Idempotency & Validation (Phase 2E) ---');
+
+  let unlimitedAuthor;
 
   await runTest('Phase 2E.1: Post retains complete required metadata', async () => {
     const post = await Post.findById(matrixPublicPost._id);
@@ -559,7 +852,7 @@ async function runAcceptanceSuite() {
 
   await runTest('Phase 2E.2: Duplicate submission prevention rejects identical post within 5-min window (HTTP 409)', async () => {
     // Create dedicated author with >10 accepted friends so quota is unlimited
-    const unlimitedAuthor = await User.create({
+    unlimitedAuthor = await User.create({
       name: 'Unlimited Author',
       email: 'unlimited@vylo.com',
       password: 'Password123'
@@ -610,6 +903,82 @@ async function runAcceptanceSuite() {
 
     const deleteRes = await callApp(app, 'DELETE', `/api/public-space/posts/${matrixPublicPost._id}`, null, authHeaders(strangerUser._id));
     assert.strictEqual(deleteRes.status, 403);
+  });
+
+  await runTest('Phase 2E.5: Media validation - post creation rejects >4 images with HTTP 400', async () => {
+    const res = await callApp(app, 'POST', '/api/public-space/posts', {
+      content: 'Testing max 4 image limit',
+      mediaType: 'IMAGE',
+      mediaUrls: [
+        'https://example.com/img1.jpg',
+        'https://example.com/img2.jpg',
+        'https://example.com/img3.jpg',
+        'https://example.com/img4.jpg',
+        'https://example.com/img5.jpg'
+      ]
+    }, authHeaders(unlimitedAuthor._id));
+
+    assert.strictEqual(res.status, 400);
+    assert.ok(res.body.message.includes('maximum of 4 images'));
+  });
+
+  await runTest('Phase 2E.6: Media validation - post creation rejects unsupported image file extensions with HTTP 400', async () => {
+    const res = await callApp(app, 'POST', '/api/public-space/posts', {
+      content: 'Testing invalid image format',
+      mediaType: 'IMAGE',
+      mediaUrls: ['https://example.com/malicious.exe']
+    }, authHeaders(unlimitedAuthor._id));
+
+    assert.strictEqual(res.status, 400);
+    assert.ok(res.body.message.includes('Unsupported image file extension'));
+  });
+
+  await runTest('Phase 2E.7: Media validation - post creation rejects >1 video with HTTP 400', async () => {
+    const res = await callApp(app, 'POST', '/api/public-space/posts', {
+      content: 'Testing max 1 video limit',
+      mediaType: 'VIDEO',
+      mediaUrls: ['https://example.com/video1.mp4', 'https://example.com/video2.mp4']
+    }, authHeaders(unlimitedAuthor._id));
+
+    assert.strictEqual(res.status, 400);
+    assert.ok(res.body.message.includes('maximum of 1 video'));
+  });
+
+  await runTest('Phase 2E.8: Media validation - post creation rejects unsupported video formats with HTTP 400', async () => {
+    const res = await callApp(app, 'POST', '/api/public-space/posts', {
+      content: 'Testing invalid video format',
+      mediaType: 'VIDEO',
+      mediaUrls: ['https://example.com/unsupported.avi']
+    }, authHeaders(unlimitedAuthor._id));
+
+    assert.strictEqual(res.status, 400);
+    assert.ok(res.body.message.includes('Unsupported video file extension'));
+  });
+
+  await runTest('Phase 2E.9: Empty post validation - post without content is rejected with HTTP 400', async () => {
+    const res = await callApp(app, 'POST', '/api/public-space/posts', {
+      content: '   ',
+      privacy: 'PUBLIC'
+    }, authHeaders(unlimitedAuthor._id));
+
+    assert.strictEqual(res.status, 400);
+    assert.ok(res.body.message.includes('content') || res.body.message.includes('empty'));
+  });
+
+  await runTest('Phase 2E.10: Cloudinary security - server-side configuration does not leak API secrets', async () => {
+    const cloudinaryService = require('../services/cloudinaryService');
+    const imageResult = await cloudinaryService.uploadImage('sample_base64_or_path', { folder: 'test' });
+    assert.ok(imageResult.success);
+    assert.ok(imageResult.url);
+    assert.strictEqual(imageResult.url.startsWith('https://'), true);
+    // Secrets must never be attached to response objects
+    assert.strictEqual(imageResult.api_secret, undefined);
+    assert.strictEqual(imageResult.apiKey, undefined);
+
+    const videoResult = await cloudinaryService.uploadVideo('sample_video_path', { folder: 'test' });
+    assert.ok(videoResult.success);
+    assert.ok(videoResult.url);
+    assert.strictEqual(videoResult.api_secret, undefined);
   });
 
   // ---------------------------------------------------------------

@@ -15,6 +15,8 @@ class MockDatabase {
     this.reports = [];
     this.idCounter = 1;
     this._suppressDiskSync = false;
+    this._isWriting = false;
+    this._writeQueued = false;
   }
 
   generateId() {
@@ -35,16 +37,25 @@ class MockDatabase {
     this.idCounter = 1;
   }
 
-  saveToDisk() {
-    if (this._suppressDiskSync || process.env.NODE_ENV === 'test') {
+  saveToDisk(options = {}) {
+    if (this._suppressDiskSync) return;
+    if (process.env.NODE_ENV === 'test' && !options.force) {
       return;
     }
+    if (this._isWriting) {
+      this._writeQueued = true;
+      return;
+    }
+    this._isWriting = true;
     try {
       const dataDir = path.join(__dirname, '../data');
       if (!fs.existsSync(dataDir)) {
         fs.mkdirSync(dataDir, { recursive: true });
       }
       const filePath = path.join(dataDir, 'mock-db-store.json');
+      const tempPath = path.join(dataDir, 'mock-db-store.json.tmp');
+      const bakPath = path.join(dataDir, 'mock-db-store.json.bak');
+
       const payload = {
         users: this.users,
         otps: this.otps,
@@ -57,18 +68,75 @@ class MockDatabase {
         reports: this.reports,
         idCounter: this.idCounter
       };
-      fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), 'utf8');
+
+      const serialized = JSON.stringify(payload, null, 2);
+      // Atomic write: write to temp file first
+      fs.writeFileSync(tempPath, serialized, 'utf8');
+
+      // Create/update backup file if target exists
+      if (fs.existsSync(filePath)) {
+        try {
+          fs.copyFileSync(filePath, bakPath);
+        } catch (_) {}
+      }
+
+      // Atomically replace target file
+      try {
+        fs.renameSync(tempPath, filePath);
+      } catch (renameErr) {
+        fs.copyFileSync(tempPath, filePath);
+        try { fs.unlinkSync(tempPath); } catch (_) {}
+      }
     } catch (e) {
       // non-fatal
+    } finally {
+      this._isWriting = false;
+      if (this._writeQueued) {
+        this._writeQueued = false;
+        this.saveToDisk(options);
+      }
     }
   }
 
   loadFromDisk() {
     try {
-      const filePath = path.join(__dirname, '../data/mock-db-store.json');
+      const dataDir = path.join(__dirname, '../data');
+      const filePath = path.join(dataDir, 'mock-db-store.json');
+      const bakPath = path.join(dataDir, 'mock-db-store.json.bak');
+
+      let parsed = null;
+      let loaded = false;
+
       if (fs.existsSync(filePath)) {
-        const raw = fs.readFileSync(filePath, 'utf8');
-        const parsed = JSON.parse(raw);
+        try {
+          const raw = fs.readFileSync(filePath, 'utf8');
+          if (raw && raw.trim().length > 0) {
+            parsed = JSON.parse(raw);
+            loaded = true;
+          }
+        } catch (readErr) {
+          console.warn('[VYLO DB WARN] Primary store corrupted or invalid. Attempting recovery from backup...', readErr.message);
+        }
+      }
+
+      // If primary file missing or corrupted, recover from backup (.bak)
+      if (!loaded && fs.existsSync(bakPath)) {
+        try {
+          const bakRaw = fs.readFileSync(bakPath, 'utf8');
+          if (bakRaw && bakRaw.trim().length > 0) {
+            parsed = JSON.parse(bakRaw);
+            loaded = true;
+            console.log('[VYLO DB RECOVERY] Successfully recovered database from backup store (mock-db-store.json.bak).');
+            try {
+              fs.writeFileSync(filePath, bakRaw, 'utf8');
+            } catch (_) {}
+          }
+        } catch (bakErr) {
+          console.error('[VYLO DB ERROR] Failed to recover from backup store:', bakErr.message);
+        }
+      }
+
+      if (loaded && parsed) {
         if (Array.isArray(parsed.users)) this.users = parsed.users;
         if (Array.isArray(parsed.otps)) this.otps = parsed.otps;
         if (Array.isArray(parsed.histories)) this.histories = parsed.histories;
@@ -80,10 +148,12 @@ class MockDatabase {
         if (Array.isArray(parsed.reports)) this.reports = parsed.reports;
         if (typeof parsed.idCounter === 'number') this.idCounter = parsed.idCounter;
         this.rehydrateDatesAndMethods();
+        return true;
       }
     } catch (e) {
       // non-fatal
     }
+    return false;
   }
 
   rehydrateDatesAndMethods() {
@@ -111,6 +181,15 @@ class MockDatabase {
     rehydrateCollection(this.follows, ['createdAt', 'updatedAt']);
     rehydrateCollection(this.notifications, ['createdAt', 'updatedAt']);
     rehydrateCollection(this.reports, ['createdAt', 'updatedAt', 'reviewedAt']);
+
+    if (Array.isArray(this.follows)) {
+      this.follows.forEach((f) => {
+        if (!f.followerId && f.follower) f.followerId = f.follower;
+        if (!f.followingId && f.following) f.followingId = f.following;
+        if (!f.follower && f.followerId) f.follower = f.followerId;
+        if (!f.following && f.followingId) f.following = f.followingId;
+      });
+    }
 
     this.users.forEach((u) => this.attachUserMethods(u));
     this.posts.forEach((p) => this.attachPostMethods(p));
@@ -405,7 +484,14 @@ function setupMockMongoose() {
 
   User.deleteMany = async function () {
     db.users = [];
+    db.saveToDisk();
     return { acknowledged: true };
+  };
+
+  User.findOneAndUpdate = async function (query, update, options) {
+    const user = await this.findOne(query);
+    if (!user) return null;
+    return this.findByIdAndUpdate(user._id, update, options);
   };
 
   User.countDocuments = async function () {
@@ -430,6 +516,7 @@ function setupMockMongoose() {
       updatedAt: new Date()
     };
     db.otps.push(record);
+    db.saveToDisk();
     return record;
   };
 
@@ -465,6 +552,7 @@ function setupMockMongoose() {
       if (update.isLocked !== undefined) record.isLocked = update.isLocked;
       if (update.expiresAt) record.expiresAt = new Date(update.expiresAt);
       record.updatedAt = new Date();
+      db.saveToDisk();
     }
     return record;
   };
@@ -476,6 +564,8 @@ function setupMockMongoose() {
     });
     if (record && update.expiresAt) {
       record.expiresAt = new Date(update.expiresAt);
+      record.updatedAt = new Date();
+      db.saveToDisk();
     }
     return record;
   };
@@ -488,11 +578,13 @@ function setupMockMongoose() {
         }
       }
     });
+    db.saveToDisk();
     return { acknowledged: true };
   };
 
   PasswordResetOTP.deleteMany = async function () {
     db.otps = [];
+    db.saveToDisk();
     return { acknowledged: true };
   };
 
@@ -516,6 +608,7 @@ function setupMockMongoose() {
       updatedAt: new Date()
     };
     db.histories.push(record);
+    db.saveToDisk();
     return record;
   };
 
@@ -563,6 +656,7 @@ function setupMockMongoose() {
 
   PasswordResetHistory.deleteMany = async function () {
     db.histories = [];
+    db.saveToDisk();
     return { acknowledged: true };
   };
 
@@ -766,6 +860,7 @@ function setupMockMongoose() {
       }
       return true;
     });
+    db.saveToDisk();
     return { acknowledged: true };
   };
 
@@ -938,6 +1033,7 @@ function setupMockMongoose() {
 
   Post.deleteMany = async function () {
     db.posts = [];
+    db.saveToDisk();
     return { acknowledged: true };
   };
 
@@ -960,9 +1056,13 @@ function setupMockMongoose() {
 
   Follow.findOne = function (query = {}) {
     const exec = async () => {
+      const targetFollower = query.followerId || query.follower;
+      const targetFollowing = query.followingId || query.following;
       return db.follows.find((item) => {
-        if (query.followerId && item.followerId.toString() !== query.followerId.toString()) return false;
-        if (query.followingId && item.followingId.toString() !== query.followingId.toString()) return false;
+        const itemFollower = item.followerId || item.follower;
+        const itemFollowing = item.followingId || item.following;
+        if (targetFollower && (!itemFollower || itemFollower.toString() !== targetFollower.toString())) return false;
+        if (targetFollowing && (!itemFollowing || itemFollowing.toString() !== targetFollowing.toString())) return false;
         return true;
       }) || null;
     };
@@ -971,9 +1071,13 @@ function setupMockMongoose() {
 
   Follow.find = function (query = {}) {
     const getItems = async () => {
+      const targetFollower = query.followerId || query.follower;
+      const targetFollowing = query.followingId || query.following;
       return db.follows.filter((item) => {
-        if (query.followerId && item.followerId.toString() !== query.followerId.toString()) return false;
-        if (query.followingId && item.followingId.toString() !== query.followingId.toString()) return false;
+        const itemFollower = item.followerId || item.follower;
+        const itemFollowing = item.followingId || item.following;
+        if (targetFollower && (!itemFollower || itemFollower.toString() !== targetFollower.toString())) return false;
+        if (targetFollowing && (!itemFollowing || itemFollowing.toString() !== targetFollowing.toString())) return false;
         return true;
       });
     };
@@ -997,19 +1101,25 @@ function setupMockMongoose() {
       return { acknowledged: true };
     }
     db.follows = db.follows.filter((item) => {
+      const itemF = item.followerId || item.follower;
+      const itemT = item.followingId || item.following;
       if (query.$or) {
         const matchesOr = query.$or.some((cond) => {
-          const fMatch = !cond.followerId || item.followerId.toString() === cond.followerId.toString();
-          const tMatch = !cond.followingId || item.followingId.toString() === cond.followingId.toString();
+          const targetF = cond.followerId || cond.follower;
+          const targetT = cond.followingId || cond.following;
+          const fMatch = !targetF || (itemF && itemF.toString() === targetF.toString());
+          const tMatch = !targetT || (itemT && itemT.toString() === targetT.toString());
           return fMatch && tMatch;
         });
         if (matchesOr) return false;
       }
-      if (query.followerId && item.followerId.toString() === query.followerId.toString()) {
-        if (!query.followingId || item.followingId.toString() === query.followingId.toString()) return false;
+      const qF = query.followerId || query.follower;
+      const qT = query.followingId || query.following;
+      if (qF && itemF && itemF.toString() === qF.toString()) {
+        if (!qT || (itemT && itemT.toString() === qT.toString())) return false;
       }
-      if (query.followingId && item.followingId.toString() === query.followingId.toString()) {
-        if (!query.followerId || item.followerId.toString() === query.followerId.toString()) return false;
+      if (qT && itemT && itemT.toString() === qT.toString()) {
+        if (!qF || (itemF && itemF.toString() === qF.toString())) return false;
       }
       return true;
     });
@@ -1074,8 +1184,21 @@ function setupMockMongoose() {
     return { report, totalReports, isFlagged: totalReports >= 5 };
   };
 
+  PostReport.findByIdAndUpdate = async function (id, update) {
+    const record = db.reports.find((r) => r._id.toString() === id.toString());
+    if (record) {
+      if (update.status) record.status = update.status;
+      if (update.reason) record.reason = update.reason;
+      if (update.reviewedAt) record.reviewedAt = new Date(update.reviewedAt);
+      record.updatedAt = new Date();
+      db.saveToDisk();
+    }
+    return record;
+  };
+
   PostReport.deleteMany = async function () {
     db.reports = [];
+    db.saveToDisk();
     return { acknowledged: true };
   };
 
@@ -1234,6 +1357,20 @@ function setupMockMongoose() {
     return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
   };
 
+  PostComment.findByIdAndUpdate = async function (id, update) {
+    const record = db.comments.find((c) => c._id.toString() === id.toString());
+    if (record) {
+      if (update.content !== undefined) record.content = update.content;
+      if (update.isEdited !== undefined) record.isEdited = update.isEdited;
+      if (update.editedAt !== undefined) record.editedAt = update.editedAt;
+      if (update.likes !== undefined) record.likes = update.likes;
+      if (update.likesCount !== undefined) record.likesCount = update.likesCount;
+      record.updatedAt = new Date();
+      db.saveToDisk();
+    }
+    return record;
+  };
+
   PostComment.findByIdAndDelete = async function (id) {
     const index = db.comments.findIndex((item) => item._id.toString() === id.toString());
     if (index > -1) {
@@ -1247,6 +1384,7 @@ function setupMockMongoose() {
   PostComment.deleteMany = async function (filter = {}) {
     if (!filter || Object.keys(filter).length === 0) {
       db.comments = [];
+      db.saveToDisk();
       return { acknowledged: true };
     }
     db.comments = db.comments.filter((item) => {
@@ -1254,6 +1392,7 @@ function setupMockMongoose() {
       if (filter.postId && item.postId.toString() === filter.postId.toString()) return false;
       return true;
     });
+    db.saveToDisk();
     return { acknowledged: true };
   };
 }

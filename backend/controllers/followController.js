@@ -110,11 +110,19 @@ exports.getFollowers = async (req, res) => {
       const u = await User.findById(rec.followerId);
       if (u) {
         followers.push({
+          _id: u._id,
           id: u._id,
           name: u.name,
           email: u.email,
           avatar: u.avatar,
-          channelName: u.channelName
+          channelName: u.channelName,
+          follower: {
+            _id: u._id,
+            id: u._id,
+            name: u.name,
+            channelName: u.channelName,
+            avatar: u.avatar
+          }
         });
       }
     }
@@ -151,11 +159,19 @@ exports.getFollowing = async (req, res) => {
       const u = await User.findById(rec.followingId);
       if (u) {
         following.push({
+          _id: u._id,
           id: u._id,
           name: u.name,
           email: u.email,
           avatar: u.avatar,
-          channelName: u.channelName
+          channelName: u.channelName,
+          following: {
+            _id: u._id,
+            id: u._id,
+            name: u.name,
+            channelName: u.channelName,
+            avatar: u.avatar
+          }
         });
       }
     }
