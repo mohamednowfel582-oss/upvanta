@@ -1082,21 +1082,37 @@
   }
   .public-space-layout {
     grid-template-columns: 1fr;
+    gap: 14px;
   }
   .ps-sidebar {
     display: flex;
     flex-direction: row;
+    align-items: center;
     overflow-x: auto;
     position: static;
     padding: 8px;
     border-radius: 12px;
   }
   .ps-nav-item {
+    width: auto;
+    flex-shrink: 0;
     padding: 8px 12px;
     white-space: nowrap;
     font-size: 0.85rem;
   }
+  .ps-sidebar-extras {
+    display: none;
+  }
   .ps-nav-divider {
     display: none;
+  }
+  .ps-feed-header {
+    overflow-x: auto;
+  }
+  .ps-tab-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 8px 12px;
+    font-size: 0.84rem;
   }
 }

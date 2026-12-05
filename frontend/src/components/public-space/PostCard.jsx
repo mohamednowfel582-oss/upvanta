@@ -346,7 +346,7 @@ export const PostCard = ({
           ) : (
             <div className={`ps-media-grid-${Math.min(4, post.mediaUrls.length)}`}>
               {post.mediaUrls.slice(0, 4).map((url, idx) => (
-                <img key={idx} src={url} alt={`Post media asset ${idx + 1}`} loading="lazy" />
+                <img key={idx} src={url} alt={`Post media asset ${idx + 1}`} loading="lazy" decoding="async" />
               ))}
             </div>
           )}

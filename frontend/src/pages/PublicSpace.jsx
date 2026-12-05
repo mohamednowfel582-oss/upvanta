@@ -172,7 +172,7 @@ export const PublicSpace = () => {
       setSelectedUserForProfile(params.userId);
     }
     const queryTab = new URLSearchParams(location?.search || '').get('tab');
-    const allowedTabs = ['for-you', 'friends-following', 'my-posts', 'saved', 'friends', 'notifications'];
+    const allowedTabs = ['for-you', 'friends-following', 'trending', 'my-posts', 'saved', 'friends', 'notifications'];
     if (queryTab && allowedTabs.includes(queryTab)) {
       setActiveHashtag(null);
       setActiveTab(queryTab);

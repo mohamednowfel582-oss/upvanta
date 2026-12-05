@@ -182,6 +182,8 @@ export const LiveResumePreview = ({
             <img
               src={pInfo.profilePhoto}
               alt={pInfo.fullName || 'Candidate'}
+              loading="lazy"
+              decoding="async"
               style={{
                 width: 68,
                 height: 68,

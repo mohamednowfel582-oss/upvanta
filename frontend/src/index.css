@@ -919,7 +919,12 @@ button {
 /* Modals (Chrome OTP, French OTP, Confirm Dialog) */
 .vylo-modal-overlay {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100vw;
+  height: 100vh;
   background: rgba(15, 23, 42, 0.56);
   backdrop-filter: blur(4px);
   display: flex;
@@ -931,10 +936,12 @@ button {
 
 .vylo-modal-card {
   width: 100%;
+  margin: 0 auto;
+  max-height: 92vh;
+  overflow-y: auto;
   background: var(--bg-surface);
   border: 1px solid var(--border-color);
   border-radius: 16px;
-  overflow: hidden;
   box-shadow: var(--shadow-lg);
 }
 

@@ -322,7 +322,7 @@ export const Navbar = () => {
             <>
               <Link to="/public-space?tab=notifications" className="btn-outline" onClick={() => setMobileMenuOpen(false)}>
                 <Bell size={15} color="#1769E0" />
-                <span>{t('nav.notifications')}{unreadNotifCount > 0 ? ` (${unreadNotifCount})` : ''}</span>
+                <span>{t('nav.notifications')}{unreadCount > 0 ? ` (${unreadCount})` : ''}</span>
               </Link>
               <Link to="/profile" className="btn-outline" onClick={() => setMobileMenuOpen(false)}>
                 <UserIcon size={15} color="#1769E0" />

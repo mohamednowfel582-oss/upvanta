@@ -85,93 +85,95 @@ export const SidebarNav = ({
         );
       })}
 
-      <div className="ps-nav-divider" />
+      <div className="ps-sidebar-extras">
+        <div className="ps-nav-divider" />
 
-      {/* Quota Status Card in Sidebar */}
-      {postingQuota && (
-        <div
-          style={{
-            background: 'var(--bg-elevated)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '12px',
-            padding: '12px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '6px'
-          }}
-        >
+        {/* Quota Status Card in Sidebar */}
+        {postingQuota && (
           <div
             style={{
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-color)',
+              borderRadius: '12px',
+              padding: '12px',
               display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              fontSize: '0.8rem',
-              fontWeight: 600,
-              color: 'var(--text-secondary)'
+              flexDirection: 'column',
+              gap: '6px'
             }}
           >
-            <Sparkles size={14} color="var(--brand-red)" />
-            <span>{t('publicSpace.postingTier')}</span>
-          </div>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                fontSize: '0.8rem',
+                fontWeight: 600,
+                color: 'var(--text-secondary)'
+              }}
+            >
+              <Sparkles size={14} color="var(--brand-red)" />
+              <span>{t('publicSpace.postingTier')}</span>
+            </div>
 
-          <div
+            <div
+              style={{
+                fontSize: '0.86rem',
+                fontWeight: 700,
+                color: 'var(--text-primary)'
+              }}
+            >
+              {postingQuota.unlimited ||
+              postingQuota.dailyQuota === Infinity ||
+              postingQuota.dailyQuota === null ||
+              postingQuota.dailyLimit === 'Unlimited' ||
+              postingQuota.remainingToday === 'Unlimited'
+                ? t('publicSpace.unlimitedPosts')
+                : t('publicSpace.postsLeftToday', {
+                    remaining: postingQuota.remainingToday ?? postingQuota.remaining ?? 0,
+                    limit: postingQuota.dailyLimit ?? postingQuota.dailyQuota ?? 0
+                  })}
+            </div>
+
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+              {(postingQuota.acceptedFriendsCount ?? postingQuota.friendCount ?? 0) === 0
+                ? t('publicSpace.connectOneFriend')
+                : t('publicSpace.activeFriendsCount', {
+                    count: postingQuota.acceptedFriendsCount ?? postingQuota.friendCount ?? 0
+                  })}
+            </div>
+          </div>
+        )}
+
+        {/* Subscriptions & Resume Hub Links */}
+        <div style={{ marginTop: 'auto', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <Link
+            to="/subscriptions"
+            className="ps-nav-item"
             style={{
-              fontSize: '0.86rem',
-              fontWeight: 700,
-              color: 'var(--text-primary)'
+              border: '1px solid rgba(251, 191, 36, 0.25)',
+              background: 'rgba(251, 191, 36, 0.05)',
+              borderRadius: '10px'
             }}
+            title={t('nav.subscriptions')}
           >
-            {postingQuota.unlimited ||
-            postingQuota.dailyQuota === Infinity ||
-            postingQuota.dailyQuota === null ||
-            postingQuota.dailyLimit === 'Unlimited' ||
-            postingQuota.remainingToday === 'Unlimited'
-              ? t('publicSpace.unlimitedPosts')
-              : t('publicSpace.postsLeftToday', {
-                  remaining: postingQuota.remainingToday ?? postingQuota.remaining ?? 0,
-                  limit: postingQuota.dailyLimit ?? postingQuota.dailyQuota ?? 0
-                })}
-          </div>
+            <Crown size={18} color="#fbbf24" />
+            <span style={{ flex: 1, textAlign: 'left', fontWeight: 600 }}>{t('nav.subscriptions')}</span>
+          </Link>
 
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-            {(postingQuota.acceptedFriendsCount ?? postingQuota.friendCount ?? 0) === 0
-              ? t('publicSpace.connectOneFriend')
-              : t('publicSpace.activeFriendsCount', {
-                  count: postingQuota.acceptedFriendsCount ?? postingQuota.friendCount ?? 0
-                })}
-          </div>
+          <Link
+            to="/resumes"
+            className="ps-nav-item"
+            style={{
+              border: '1px solid rgba(99, 102, 241, 0.25)',
+              background: 'rgba(99, 102, 241, 0.05)',
+              borderRadius: '10px'
+            }}
+            title={t('nav.resumeBuilder')}
+          >
+            <FileText size={18} color="#818cf8" />
+            <span style={{ flex: 1, textAlign: 'left', fontWeight: 600 }}>{t('nav.resumeBuilder')}</span>
+          </Link>
         </div>
-      )}
-
-      {/* Subscriptions & Resume Hub Links */}
-      <div style={{ marginTop: 'auto', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <Link
-          to="/subscriptions"
-          className="ps-nav-item"
-          style={{
-            border: '1px solid rgba(251, 191, 36, 0.25)',
-            background: 'rgba(251, 191, 36, 0.05)',
-            borderRadius: '10px'
-          }}
-          title={t('nav.subscriptions')}
-        >
-          <Crown size={18} color="#fbbf24" />
-          <span style={{ flex: 1, textAlign: 'left', fontWeight: 600 }}>{t('nav.subscriptions')}</span>
-        </Link>
-
-        <Link
-          to="/resumes"
-          className="ps-nav-item"
-          style={{
-            border: '1px solid rgba(99, 102, 241, 0.25)',
-            background: 'rgba(99, 102, 241, 0.05)',
-            borderRadius: '10px'
-          }}
-          title={t('nav.resumeBuilder')}
-        >
-          <FileText size={18} color="#818cf8" />
-          <span style={{ flex: 1, textAlign: 'left', fontWeight: 600 }}>{t('nav.resumeBuilder')}</span>
-        </Link>
       </div>
     </aside>
   );

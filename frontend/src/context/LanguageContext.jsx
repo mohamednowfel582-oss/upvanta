@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { useAuth } from './AuthContext';
 import { languageAPI } from '../services/api';
 import {
@@ -8,7 +8,10 @@ import {
   getLanguageMeta,
   translate
 } from '../i18n';
-import { FrenchOTPModal } from '../components/FrenchOTPModal';
+
+const FrenchOTPModal = lazy(() =>
+  import('../components/FrenchOTPModal').then((m) => ({ default: m.FrenchOTPModal || m.default }))
+);
 
 const LanguageContext = createContext(null);
 
@@ -96,7 +99,7 @@ export const LanguageProvider = ({ children }) => {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, authLoading, user?.id, user?.preferredLanguage]);
+  }, [isAuthenticated, authLoading, user?.id]);
 
   const showTimedNotice = useCallback((msg) => {
     setLanguageNotice(msg);
@@ -204,16 +207,18 @@ export const LanguageProvider = ({ children }) => {
       {children}
 
       {showFrenchModal && (
-        <FrenchOTPModal
-          user={user}
-          isAuthenticated={isAuthenticated}
-          authRequiredOnly={frenchAuthMode}
-          onVerified={handleFrenchVerified}
-          onClose={() => {
-            setShowFrenchModal(false);
-            setFrenchAuthMode(false);
-          }}
-        />
+        <Suspense fallback={null}>
+          <FrenchOTPModal
+            user={user}
+            isAuthenticated={isAuthenticated}
+            authRequiredOnly={frenchAuthMode}
+            onVerified={handleFrenchVerified}
+            onClose={() => {
+              setShowFrenchModal(false);
+              setFrenchAuthMode(false);
+            }}
+          />
+        </Suspense>
       )}
     </LanguageContext.Provider>
   );
