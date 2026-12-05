@@ -115,6 +115,31 @@ async function sendResumeOTP({ destination, otp, resumeTitle }) {
 }
 
 /**
+ * Deliver French language verification OTP to user's registered email
+ */
+async function sendLanguageOTP({ destination, otp, languageName = 'French' }) {
+  const deliveryRecord = {
+    type: 'LANGUAGE_OTP',
+    channel: 'EMAIL',
+    destination,
+    otp,
+    languageCode: 'fr',
+    languageName,
+    dispatchedAt: new Date()
+  };
+
+  testDeliveryInbox.push(deliveryRecord);
+
+  if (process.env.NODE_ENV !== 'test') {
+    console.log(
+      `[DELIVERY SERVICE] [DEV] Language Switch OTP dispatched to email (${maskDestination(destination)}) for ${languageName}: ${otp}`
+    );
+  }
+
+  return { success: true };
+}
+
+/**
  * Get test delivery inbox (used by automated tests)
  */
 function getTestDeliveryInbox() {
@@ -133,6 +158,7 @@ module.exports = {
   sendTemporaryPassword,
   sendInvoiceEmail,
   sendResumeOTP,
+  sendLanguageOTP,
   getTestDeliveryInbox,
   clearTestDeliveryInbox,
   maskDestination

@@ -19,6 +19,8 @@ class MockDatabase {
     this.resumes = [];
     this.resumeOtps = [];
     this.resumePayments = [];
+    this.languageOtps = [];
+    this.languageHistories = [];
     this.idCounter = 1;
     this._suppressDiskSync = false;
     this._isWriting = false;
@@ -46,6 +48,8 @@ class MockDatabase {
     this.resumes = [];
     this.resumeOtps = [];
     this.resumePayments = [];
+    this.languageOtps = [];
+    this.languageHistories = [];
     this.idCounter = 1;
   }
 
@@ -84,6 +88,8 @@ class MockDatabase {
         resumes: this.resumes,
         resumeOtps: this.resumeOtps,
         resumePayments: this.resumePayments,
+        languageOtps: this.languageOtps,
+        languageHistories: this.languageHistories,
         idCounter: this.idCounter
       };
 
@@ -170,6 +176,8 @@ class MockDatabase {
         if (Array.isArray(parsed.resumes)) this.resumes = parsed.resumes;
         if (Array.isArray(parsed.resumeOtps)) this.resumeOtps = parsed.resumeOtps;
         if (Array.isArray(parsed.resumePayments)) this.resumePayments = parsed.resumePayments;
+        if (Array.isArray(parsed.languageOtps)) this.languageOtps = parsed.languageOtps;
+        if (Array.isArray(parsed.languageHistories)) this.languageHistories = parsed.languageHistories;
         if (typeof parsed.idCounter === 'number') this.idCounter = parsed.idCounter;
         this.rehydrateDatesAndMethods();
         return true;
@@ -253,6 +261,30 @@ class MockDatabase {
     this.resumes.forEach((r) => this.attachResumeMethods(r));
     this.resumeOtps.forEach((o) => this.attachResumeOtpMethods(o));
     this.resumePayments.forEach((p) => this.attachResumePaymentMethods(p));
+    rehydrateCollection(this.languageOtps, ['expiresAt', 'resendCooldownUntil', 'verifiedAt', 'createdAt', 'updatedAt']);
+    rehydrateCollection(this.languageHistories, ['timestamp', 'createdAt', 'updatedAt']);
+    this.users.forEach((u) => {
+      if (!u.preferredLanguage) u.preferredLanguage = 'en';
+    });
+    this.languageOtps.forEach((o) => this.attachLanguageOtpMethods(o));
+  }
+
+  attachLanguageOtpMethods(o) {
+    if (!o) return o;
+    const self = this;
+    if (!o.save) {
+      o.save = async function () {
+        this.updatedAt = new Date();
+        self.saveToDisk();
+        return this;
+      };
+    }
+    if (!o.toObject) {
+      o.toObject = function () {
+        return { ...this };
+      };
+    }
+    return o;
   }
 
   attachResumeMethods(r) {
@@ -529,6 +561,7 @@ function setupMockMongoose() {
       password: hashedPassword,
       avatar: doc.avatar || 'default.png',
       channelName: doc.channelName,
+      preferredLanguage: doc.preferredLanguage || 'en',
       mustChangePassword: doc.mustChangePassword || false,
       lastPasswordResetRequestAt: doc.lastPasswordResetRequestAt || null,
       createdAt: new Date(),
@@ -615,6 +648,7 @@ function setupMockMongoose() {
       if (update.lastPasswordResetRequestAt) user.lastPasswordResetRequestAt = update.lastPasswordResetRequestAt;
       if (update.savedPosts) user.savedPosts = update.savedPosts;
       if (update.bio !== undefined) user.bio = update.bio;
+      if (update.preferredLanguage !== undefined) user.preferredLanguage = update.preferredLanguage;
       user.updatedAt = new Date();
       db.saveToDisk();
     }
@@ -2223,6 +2257,145 @@ function setupMockMongoose() {
     }
     db.resumePayments = db.resumePayments.filter((p) => {
       if (filter.userId && p.userId.toString() === filter.userId.toString()) return false;
+      return true;
+    });
+    db.saveToDisk();
+    return { acknowledged: true };
+  };
+
+  // Override LanguageOTP methods
+  const LanguageOTP = require('../models/LanguageOTP');
+  LanguageOTP.create = async function (doc) {
+    const record = {
+      _id: doc._id || db.generateId(),
+      userId: doc.userId,
+      targetLanguage: doc.targetLanguage || 'fr',
+      action: doc.action || 'LANGUAGE_SWITCH_FR',
+      email: doc.email,
+      otpHash: doc.otpHash,
+      expiresAt: doc.expiresAt ? new Date(doc.expiresAt) : new Date(Date.now() + 10 * 60 * 1000),
+      resendCooldownUntil: doc.resendCooldownUntil ? new Date(doc.resendCooldownUntil) : new Date(Date.now() + 60 * 1000),
+      attemptCount: doc.attemptCount || 0,
+      maxAttempts: doc.maxAttempts || 3,
+      isUsed: doc.isUsed || false,
+      isLocked: doc.isLocked || false,
+      isVerified: doc.isVerified || false,
+      verifiedAt: doc.verifiedAt ? new Date(doc.verifiedAt) : null,
+      createdAt: doc.createdAt ? new Date(doc.createdAt) : new Date(),
+      updatedAt: doc.updatedAt ? new Date(doc.updatedAt) : new Date()
+    };
+    db.attachLanguageOtpMethods(record);
+    db.languageOtps.push(record);
+    db.saveToDisk();
+    return record;
+  };
+
+  LanguageOTP.findOne = function (query = {}) {
+    const exec = async () => {
+      const found = db.languageOtps.filter((item) => {
+        if (query._id && item._id.toString() !== query._id.toString()) return false;
+        if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+        if (query.targetLanguage && item.targetLanguage !== query.targetLanguage) return false;
+        if (query.action && item.action !== query.action) return false;
+        if (query.isUsed !== undefined && item.isUsed !== query.isUsed) return false;
+        if (query.isLocked !== undefined && item.isLocked !== query.isLocked) return false;
+        if (query.isVerified !== undefined && item.isVerified !== query.isVerified) return false;
+        if (query.resendCooldownUntil && query.resendCooldownUntil.$gt) {
+          if (!item.resendCooldownUntil || item.resendCooldownUntil <= query.resendCooldownUntil.$gt) return false;
+        }
+        return true;
+      });
+      return found.length ? found[found.length - 1] : null;
+    };
+    return {
+      exec,
+      sort: () => ({ exec, then: (resolve, reject) => exec().then(resolve, reject) }),
+      then: (resolve, reject) => exec().then(resolve, reject)
+    };
+  };
+
+  LanguageOTP.findByIdAndUpdate = async function (id, update) {
+    const record = db.languageOtps.find((item) => item._id.toString() === id.toString());
+    if (record) {
+      Object.assign(record, update);
+      record.updatedAt = new Date();
+      db.saveToDisk();
+    }
+    return record;
+  };
+
+  LanguageOTP.updateMany = async function (filter = {}, update = {}) {
+    let count = 0;
+    for (const item of db.languageOtps) {
+      let match = true;
+      if (filter.userId && item.userId.toString() !== filter.userId.toString()) match = false;
+      if (filter.targetLanguage && item.targetLanguage !== filter.targetLanguage) match = false;
+      if (filter.action && item.action !== filter.action) match = false;
+      if (filter.isUsed !== undefined && item.isUsed !== filter.isUsed) match = false;
+      if (match) {
+        Object.assign(item, update);
+        item.updatedAt = new Date();
+        count++;
+      }
+    }
+    db.saveToDisk();
+    return { acknowledged: true, modifiedCount: count };
+  };
+
+  LanguageOTP.deleteMany = async function (filter = {}) {
+    if (!filter || Object.keys(filter).length === 0) {
+      db.languageOtps = [];
+      db.saveToDisk();
+      return { acknowledged: true };
+    }
+    db.languageOtps = db.languageOtps.filter((o) => {
+      if (filter.userId && o.userId.toString() === filter.userId.toString()) return false;
+      return true;
+    });
+    db.saveToDisk();
+    return { acknowledged: true };
+  };
+
+  // Override LanguageHistory methods
+  const LanguageHistory = require('../models/LanguageHistory');
+  LanguageHistory.create = async function (doc) {
+    const record = {
+      _id: doc._id || db.generateId(),
+      userId: doc.userId,
+      previousLanguage: doc.previousLanguage,
+      newLanguage: doc.newLanguage,
+      verificationStatus: doc.verificationStatus,
+      requiresOTP: doc.requiresOTP || false,
+      ipAddress: doc.ipAddress || '',
+      userAgent: doc.userAgent || '',
+      timestamp: doc.timestamp ? new Date(doc.timestamp) : new Date(),
+      createdAt: new Date(),
+      updatedAt: new Date()
+    };
+    db.languageHistories.push(record);
+    db.saveToDisk();
+    return record;
+  };
+
+  LanguageHistory.find = function (query = {}) {
+    const getItems = async () => {
+      return db.languageHistories.filter((item) => {
+        if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+        if (query.verificationStatus && item.verificationStatus !== query.verificationStatus) return false;
+        return true;
+      });
+    };
+    return makeChainableQuery(getItems);
+  };
+
+  LanguageHistory.deleteMany = async function (filter = {}) {
+    if (!filter || Object.keys(filter).length === 0) {
+      db.languageHistories = [];
+      db.saveToDisk();
+      return { acknowledged: true };
+    }
+    db.languageHistories = db.languageHistories.filter((h) => {
+      if (filter.userId && h.userId.toString() === filter.userId.toString()) return false;
       return true;
     });
     db.saveToDisk();

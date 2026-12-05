@@ -59,6 +59,7 @@ exports.register = async (req, res) => {
         email: user.email,
         mobile: user.mobile,
         avatar: user.avatar,
+        preferredLanguage: user.preferredLanguage || 'en',
         mustChangePassword: user.mustChangePassword
       }
     });
@@ -145,6 +146,7 @@ exports.login = async (req, res) => {
         email: user.email,
         mobile: user.mobile,
         avatar: user.avatar,
+        preferredLanguage: user.preferredLanguage || 'en',
         mustChangePassword: user.mustChangePassword
       }
     });
@@ -169,6 +171,7 @@ exports.getMe = async (req, res) => {
       mobile: req.user.mobile,
       avatar: req.user.avatar,
       channelName: req.user.channelName,
+      preferredLanguage: req.user.preferredLanguage || 'en',
       mustChangePassword: req.user.mustChangePassword
     }
   });

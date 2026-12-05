@@ -70,6 +70,12 @@ const userSchema = new mongoose.Schema(
     // Module 2 requirement: 24-hour rate limit tracking
     lastPasswordResetRequestAt: {
       type: Date
+    },
+    // Module 5 requirement: Multi-language preference persisted across sessions/devices
+    preferredLanguage: {
+      type: String,
+      enum: ['en', 'es', 'hi', 'pt', 'zh', 'fr'],
+      default: 'en'
     }
   },
   { timestamps: true }
