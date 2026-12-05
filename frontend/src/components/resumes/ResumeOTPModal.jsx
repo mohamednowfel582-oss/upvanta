@@ -1,53 +1,58 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, Mail, ShieldCheck, AlertTriangle, RefreshCw, KeyRound, Lock, Clock } from 'lucide-react';
 import { resumeAPI } from '../../services/api';
 
 export const ResumeOTPModal = ({ resume, version = 1, onVerified, onClose }) => {
   const [otp, setOtp] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState(null);
-  const [destination, setDestination] = useState('');
+  const [destination, setDestination] = useState(resume?.personalInfo?.email || '');
   const [cooldown, setCooldown] = useState(60);
   const [expiresIn, setExpiresIn] = useState(600); // 10 minutes
   const [isLocked, setIsLocked] = useState(false);
   const [attemptsRemaining, setAttemptsRemaining] = useState(3);
-  const [requested, setRequested] = useState(false);
+  const initiatedKeyRef = useRef(null);
+  const isMountedRef = useRef(true);
 
-  // Request OTP automatically on initial mount
   useEffect(() => {
-    let isMounted = true;
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  // Request OTP automatically on initial mount (guarded against React StrictMode double-fire)
+  useEffect(() => {
+    const requestKey = `${resume._id}:${version}`;
+    if (initiatedKeyRef.current === requestKey) return;
+    initiatedKeyRef.current = requestKey;
 
     const initiateOTP = async () => {
       try {
-        setLoading(true);
+        setSendingOtp(true);
         setError(null);
         const res = await resumeAPI.requestOTP(resume._id, version);
-        if (isMounted && res.success) {
-          setDestination(res.destination || '');
+        if (isMountedRef.current && res.success) {
+          setDestination(res.destination || resume?.personalInfo?.email || '');
           setCooldown(res.cooldownSeconds || 60);
-          setRequested(true);
+          setExpiresIn(600);
         }
       } catch (err) {
-        if (isMounted) {
+        if (isMountedRef.current) {
           if (err.code === 'OTP_COOLDOWN_ACTIVE') {
+            if (err.data?.destination) setDestination(err.data.destination);
             setCooldown(err.data?.remainingSeconds || 30);
-            setRequested(true);
           } else {
             setError(err.message || 'Failed to dispatch verification code.');
           }
         }
       } finally {
-        if (isMounted) setLoading(false);
+        if (isMountedRef.current) setSendingOtp(false);
       }
     };
 
-    if (!requested) {
-      initiateOTP();
-    }
-
-    return () => {
-      isMounted = false;
-    };
+    initiateOTP();
   }, [resume._id, version]);
 
   // Timers: Resend Cooldown & Expiration
@@ -60,9 +65,9 @@ export const ResumeOTPModal = ({ resume, version = 1, onVerified, onClose }) => 
   }, []);
 
   const handleResend = async () => {
-    if (cooldown > 0 || isLocked) return;
+    if (cooldown > 0 || isLocked || sendingOtp) return;
     try {
-      setLoading(true);
+      setSendingOtp(true);
       setError(null);
       const res = await resumeAPI.requestOTP(resume._id, version);
       if (res.success) {
@@ -73,7 +78,7 @@ export const ResumeOTPModal = ({ resume, version = 1, onVerified, onClose }) => 
     } catch (err) {
       setError(err.message || 'Failed to resend verification code.');
     } finally {
-      setLoading(false);
+      setSendingOtp(false);
     }
   };
 
@@ -85,7 +90,7 @@ export const ResumeOTPModal = ({ resume, version = 1, onVerified, onClose }) => 
     }
 
     try {
-      setLoading(true);
+      setVerifying(true);
       setError(null);
       const res = await resumeAPI.verifyOTP(resume._id, otp.trim());
 
@@ -109,7 +114,7 @@ export const ResumeOTPModal = ({ resume, version = 1, onVerified, onClose }) => 
         setError(err.message || 'Verification failed. Please try again.');
       }
     } finally {
-      setLoading(false);
+      setVerifying(false);
     }
   };
 
@@ -169,7 +174,7 @@ export const ResumeOTPModal = ({ resume, version = 1, onVerified, onClose }) => 
                 type="text"
                 maxLength={6}
                 value={otp}
-                disabled={isLocked || loading}
+                disabled={isLocked || verifying}
                 onChange={(e) => {
                   const val = e.target.value.replace(/\D/g, '').slice(0, 6);
                   setOtp(val);
@@ -218,21 +223,21 @@ export const ResumeOTPModal = ({ resume, version = 1, onVerified, onClose }) => 
                 type="button"
                 className="btn-outline"
                 onClick={handleResend}
-                disabled={cooldown > 0 || loading || isLocked}
+                disabled={cooldown > 0 || sendingOtp || verifying || isLocked}
                 style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '10px' }}
               >
-                <RefreshCw size={15} className={loading && cooldown === 0 ? 'spin' : ''} />
-                <span>{cooldown > 0 ? `Resend (${cooldown}s)` : 'Resend Code'}</span>
+                <RefreshCw size={15} className={sendingOtp ? 'spin' : ''} />
+                <span>{cooldown > 0 ? `Resend (${cooldown}s)` : sendingOtp ? 'Sending...' : 'Resend Code'}</span>
               </button>
 
               <button
                 type="submit"
                 className="btn-primary"
-                disabled={otp.length !== 6 || loading || isLocked || expiresIn === 0}
+                disabled={otp.length !== 6 || verifying || sendingOtp || isLocked || expiresIn === 0}
                 style={{ flex: 1.5, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '10px', backgroundColor: '#6366f1' }}
               >
                 <KeyRound size={16} />
-                <span>{loading ? 'Verifying...' : 'Verify & Continue'}</span>
+                <span>{verifying ? 'Verifying...' : sendingOtp ? 'Sending Code...' : 'Verify & Continue'}</span>
               </button>
             </div>
           </form>

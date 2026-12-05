@@ -6,6 +6,25 @@
 
 const Resume = require('../models/Resume');
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function buildSnapshotPayload(data = {}) {
+  return {
+    title: data.title ? String(data.title).trim() : 'My Professional Resume',
+    targetRole: data.targetRole ? String(data.targetRole).trim() : 'Software Engineer',
+    personalInfo: data.personalInfo || {},
+    summary: data.summary ? String(data.summary).trim() : '',
+    education: Array.isArray(data.education) ? data.education : [],
+    skills: data.skills || [],
+    experience: Array.isArray(data.experience) ? data.experience : [],
+    projects: Array.isArray(data.projects) ? data.projects : [],
+    certifications: Array.isArray(data.certifications) ? data.certifications : [],
+    achievements: Array.isArray(data.achievements) ? data.achievements : [],
+    languages: Array.isArray(data.languages) ? data.languages : [],
+    customSections: Array.isArray(data.customSections) ? data.customSections : []
+  };
+}
+
 /**
  * 1. Create a new resume
  * @route POST /api/resumes
@@ -36,10 +55,17 @@ exports.createResume = async (req, res) => {
       });
     }
 
-    if (!personalInfo || !personalInfo.fullName || !personalInfo.email) {
+    if (!personalInfo || !personalInfo.fullName || !personalInfo.fullName.trim() || !personalInfo.email || !personalInfo.email.trim()) {
       return res.status(400).json({
         success: false,
         message: 'Personal information requires at least a full name and contact email.'
+      });
+    }
+
+    if (!EMAIL_REGEX.test(personalInfo.email.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a valid contact email address.'
       });
     }
 
@@ -62,24 +88,35 @@ exports.createResume = async (req, res) => {
       }
     }
 
-    // Build initial version snapshot
+    const normalizedPersonalInfo = {
+      fullName: personalInfo.fullName.trim(),
+      email: personalInfo.email.trim().toLowerCase(),
+      phone: personalInfo.phone ? personalInfo.phone.trim() : '',
+      location: personalInfo.location ? personalInfo.location.trim() : '',
+      linkedin: personalInfo.linkedin ? personalInfo.linkedin.trim() : '',
+      github: personalInfo.github ? personalInfo.github.trim() : '',
+      portfolio: personalInfo.portfolio ? personalInfo.portfolio.trim() : ''
+    };
+
+    // Build initial version snapshot (including customSections)
     const initialSnapshot = {
       version: 1,
       savedAt: new Date(),
       changeSummary: 'Initial resume creation',
-      snapshot: {
+      snapshot: buildSnapshotPayload({
         title: title.trim(),
-        targetRole: targetRole || 'Software Engineer',
-        personalInfo,
-        summary: summary || '',
-        education: education || [],
-        skills: skills || [],
-        experience: experience || [],
-        projects: projects || [],
-        certifications: certifications || [],
-        achievements: achievements || [],
-        languages: languages || []
-      }
+        targetRole: targetRole ? targetRole.trim() : 'Software Engineer',
+        personalInfo: normalizedPersonalInfo,
+        summary: summary ? summary.trim() : '',
+        education,
+        skills,
+        experience,
+        projects,
+        certifications,
+        achievements,
+        languages,
+        customSections
+      })
     };
 
     const resume = await Resume.create({
@@ -88,15 +125,7 @@ exports.createResume = async (req, res) => {
       targetRole: targetRole ? targetRole.trim() : 'Software Engineer',
       isDefault: shouldBeDefault,
       version: 1,
-      personalInfo: {
-        fullName: personalInfo.fullName.trim(),
-        email: personalInfo.email.trim().toLowerCase(),
-        phone: personalInfo.phone ? personalInfo.phone.trim() : '',
-        location: personalInfo.location ? personalInfo.location.trim() : '',
-        linkedin: personalInfo.linkedin ? personalInfo.linkedin.trim() : '',
-        github: personalInfo.github ? personalInfo.github.trim() : '',
-        portfolio: personalInfo.portfolio ? personalInfo.portfolio.trim() : ''
-      },
+      personalInfo: normalizedPersonalInfo,
       summary: summary ? summary.trim() : '',
       education: Array.isArray(education) ? education : [],
       skills: skills || [],
@@ -229,44 +258,62 @@ exports.updateResume = async (req, res) => {
       changeSummary
     } = req.body || {};
 
-    // Take snapshot of existing version before updating
-    const snapshotEntry = {
-      version: resume.version,
-      savedAt: new Date(),
-      changeSummary: changeSummary || `Update from version ${resume.version}`,
-      snapshot: {
-        title: resume.title,
-        targetRole: resume.targetRole,
-        personalInfo: resume.personalInfo,
-        summary: resume.summary,
-        education: resume.education,
-        skills: resume.skills,
-        experience: resume.experience,
-        projects: resume.projects,
-        certifications: resume.certifications,
-        achievements: resume.achievements,
-        languages: resume.languages
+    // Validate fields if explicitly provided
+    if (title !== undefined && !String(title).trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Resume title cannot be empty.'
+      });
+    }
+    if (personalInfo) {
+      if (personalInfo.fullName !== undefined && !String(personalInfo.fullName).trim()) {
+        return res.status(400).json({
+          success: false,
+          message: 'Candidate full name cannot be empty.'
+        });
       }
-    };
+      if (personalInfo.email !== undefined) {
+        const trimmedEmail = String(personalInfo.email).trim();
+        if (!trimmedEmail || !EMAIL_REGEX.test(trimmedEmail)) {
+          return res.status(400).json({
+            success: false,
+            message: 'Please provide a valid contact email address.'
+          });
+        }
+      }
+    }
 
     if (!Array.isArray(resume.versionHistory)) {
       resume.versionHistory = [];
     }
-    resume.versionHistory.push(snapshotEntry);
+
+    // Ensure current version has a preserved snapshot before incrementing
+    const previousVersion = resume.version || 1;
+    const hasPrevSnapshot = resume.versionHistory.some((vh) => vh.version === previousVersion);
+    if (!hasPrevSnapshot) {
+      resume.versionHistory.push({
+        version: previousVersion,
+        savedAt: resume.updatedAt || resume.createdAt || new Date(),
+        changeSummary: previousVersion === 1 ? 'Initial resume creation' : `Snapshot for version ${previousVersion}`,
+        snapshot: buildSnapshotPayload(resume)
+      });
+    }
 
     // Increment version
-    resume.version = (resume.version || 1) + 1;
+    resume.version = previousVersion + 1;
 
     // Apply updates
-    if (title) resume.title = title.trim();
-    if (targetRole !== undefined) resume.targetRole = targetRole.trim();
+    if (title !== undefined) resume.title = String(title).trim();
+    if (targetRole !== undefined) resume.targetRole = String(targetRole).trim();
     if (personalInfo) {
       resume.personalInfo = {
         ...resume.personalInfo,
-        ...personalInfo
+        ...personalInfo,
+        fullName: personalInfo.fullName !== undefined ? String(personalInfo.fullName).trim() : resume.personalInfo.fullName,
+        email: personalInfo.email !== undefined ? String(personalInfo.email).trim().toLowerCase() : resume.personalInfo.email
       };
     }
-    if (summary !== undefined) resume.summary = summary.trim();
+    if (summary !== undefined) resume.summary = String(summary).trim();
     if (education !== undefined) resume.education = Array.isArray(education) ? education : [];
     if (skills !== undefined) resume.skills = skills;
     if (experience !== undefined) resume.experience = Array.isArray(experience) ? experience : [];
@@ -283,6 +330,16 @@ exports.updateResume = async (req, res) => {
       }
       resume.isDefault = true;
     }
+
+    // Record snapshot for the newly saved version
+    resume.versionHistory.push({
+      version: resume.version,
+      savedAt: new Date(),
+      changeSummary: changeSummary && String(changeSummary).trim()
+        ? String(changeSummary).trim()
+        : `Updated to version ${resume.version}`,
+      snapshot: buildSnapshotPayload(resume)
+    });
 
     // Version security: incrementing version requires a separate ₹50 payment for the new version
     resume.paidDownloadActive = Array.isArray(resume.paidVersions) && resume.paidVersions.includes(resume.version);
@@ -333,10 +390,28 @@ exports.deleteResume = async (req, res) => {
       });
     }
 
+    const wasDefault = Boolean(resume.isDefault);
+
     if (Resume.findByIdAndDelete) {
       await Resume.findByIdAndDelete(req.params.id);
     } else if (Resume.deleteOne) {
       await Resume.deleteOne({ _id: req.params.id });
+    }
+
+    // If the deleted resume was the default, promote the most recently updated remaining resume
+    if (wasDefault && Resume.find) {
+      const q = Resume.find({ userId: req.user._id });
+      if (q.sort) q.sort({ updatedAt: -1 });
+      const remaining = await q;
+      if (Array.isArray(remaining) && remaining.length > 0) {
+        const nextDefault = remaining[0];
+        nextDefault.isDefault = true;
+        if (typeof nextDefault.save === 'function') {
+          await nextDefault.save();
+        } else if (Resume.findByIdAndUpdate) {
+          await Resume.findByIdAndUpdate(nextDefault._id, { isDefault: true });
+        }
+      }
     }
 
     return res.status(200).json({
@@ -426,10 +501,31 @@ exports.getResumeHistory = async (req, res) => {
       });
     }
 
+    const rawHistory = Array.isArray(resume.versionHistory) ? resume.versionHistory : [];
+    // Deduplicate legacy duplicate version entries (preserving the earliest snapshot per version)
+    const seenVersions = new Set();
+    const cleanHistory = [];
+    for (const entry of rawHistory) {
+      if (entry && entry.version && !seenVersions.has(entry.version)) {
+        seenVersions.add(entry.version);
+        cleanHistory.push(entry);
+      }
+    }
+    // Ensure active current version always appears in version history
+    const currentVer = resume.version || 1;
+    if (!seenVersions.has(currentVer)) {
+      cleanHistory.push({
+        version: currentVer,
+        savedAt: resume.updatedAt || resume.createdAt || new Date(),
+        changeSummary: currentVer === 1 ? 'Initial resume creation' : `Current active version ${currentVer}`,
+        snapshot: buildSnapshotPayload(resume)
+      });
+    }
+
     return res.status(200).json({
       success: true,
       currentVersion: resume.version,
-      history: resume.versionHistory || []
+      history: cleanHistory
     });
   } catch (error) {
     console.error('Error fetching resume history:', error);

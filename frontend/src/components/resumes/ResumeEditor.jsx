@@ -14,8 +14,41 @@ import {
   Globe,
   Layers,
   ArrowLeft,
-  Info
+  Info,
+  History
 } from 'lucide-react';
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Controlled comma-separated text input that preserves trailing commas/spaces while typing
+ * while keeping the parent array clean.
+ */
+const CommaSeparatedInput = ({ value, onChangeArray, placeholder, style }) => {
+  const [text, setText] = useState(() => (Array.isArray(value) ? value.join(', ') : ''));
+
+  useEffect(() => {
+    const incoming = Array.isArray(value) ? value.join(', ') : '';
+    const parsedLocal = text.split(',').map((s) => s.trim()).filter(Boolean).join(', ');
+    if (incoming !== parsedLocal) {
+      setText(incoming);
+    }
+  }, [value]);
+
+  return (
+    <input
+      type="text"
+      value={text}
+      style={style}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setText(raw);
+        onChangeArray(raw.split(',').map((item) => item.trim()).filter(Boolean));
+      }}
+      placeholder={placeholder}
+    />
+  );
+};
 
 const SECTIONS = [
   { id: 'basics', label: 'Basic Info', icon: User },
@@ -36,6 +69,7 @@ export const ResumeEditor = ({
   saving = false,
   onSave,
   onCancel,
+  onViewHistory,
   onChange
 }) => {
   const [activeTab, setActiveTab] = useState('basics');
@@ -54,7 +88,7 @@ export const ResumeEditor = ({
     },
     summary: initialData.summary || '',
     skills: Array.isArray(initialData.skills) && initialData.skills.length > 0
-      ? initialData.skills.map((s) => typeof s === 'string' ? { category: 'Technical Skills', items: s.split(',').map((i) => i.trim()) } : s)
+      ? initialData.skills.map((s) => typeof s === 'string' ? { category: 'Technical Skills', items: s.split(',').map((i) => i.trim()).filter(Boolean) } : s)
       : [
           { category: 'Programming Languages', items: ['JavaScript', 'TypeScript', 'Python'] },
           { category: 'Frameworks & Libraries', items: ['React', 'Node.js', 'Express'] }
@@ -66,7 +100,7 @@ export const ResumeEditor = ({
     achievements: initialData.achievements || [],
     languages: initialData.languages || [{ language: 'English', proficiency: 'Fluent' }],
     customSections: initialData.customSections || [],
-    changeSummary: ''
+    changeSummary: initialData.changeSummary || ''
   });
 
   const [validationError, setValidationError] = useState(null);
@@ -308,10 +342,10 @@ export const ResumeEditor = ({
   };
 
   const handleSubmit = (e) => {
-    e.preventDefault();
+    if (e) e.preventDefault();
     setValidationError(null);
 
-    // Validation
+    // Core validations
     if (!formData.title || !formData.title.trim()) {
       setValidationError('Resume title is required.');
       setActiveTab('basics');
@@ -322,10 +356,64 @@ export const ResumeEditor = ({
       setActiveTab('basics');
       return;
     }
-    if (!formData.personalInfo.email || !formData.personalInfo.email.trim()) {
-      setValidationError('Contact email address is required.');
+    const emailTrimmed = (formData.personalInfo.email || '').trim();
+    if (!emailTrimmed || !EMAIL_REGEX.test(emailTrimmed)) {
+      setValidationError('A valid contact email address is required.');
       setActiveTab('basics');
       return;
+    }
+
+    // Sub-section validations so required fields never reach MongoDB incomplete
+    for (let i = 0; i < formData.experience.length; i++) {
+      const exp = formData.experience[i];
+      if (!exp.role?.trim() || !exp.company?.trim()) {
+        setValidationError(`Experience #${i + 1} requires both a Job Title and Company Name.`);
+        setActiveTab('experience');
+        return;
+      }
+    }
+    for (let i = 0; i < formData.education.length; i++) {
+      const edu = formData.education[i];
+      if (!edu.institution?.trim() || !edu.degree?.trim()) {
+        setValidationError(`Education #${i + 1} requires both Institution and Degree.`);
+        setActiveTab('education');
+        return;
+      }
+    }
+    for (let i = 0; i < formData.projects.length; i++) {
+      if (!formData.projects[i].title?.trim()) {
+        setValidationError(`Project #${i + 1} requires a Project Title.`);
+        setActiveTab('projects');
+        return;
+      }
+    }
+    for (let i = 0; i < formData.certifications.length; i++) {
+      if (!formData.certifications[i].name?.trim()) {
+        setValidationError(`Certification #${i + 1} requires a Certification Name.`);
+        setActiveTab('certifications');
+        return;
+      }
+    }
+    for (let i = 0; i < formData.achievements.length; i++) {
+      if (!formData.achievements[i].title?.trim()) {
+        setValidationError(`Achievement #${i + 1} requires an Award/Honor Title.`);
+        setActiveTab('achievements');
+        return;
+      }
+    }
+    for (let i = 0; i < formData.languages.length; i++) {
+      if (!formData.languages[i].language?.trim()) {
+        setValidationError(`Language #${i + 1} requires a language name.`);
+        setActiveTab('languages');
+        return;
+      }
+    }
+    for (let i = 0; i < formData.customSections.length; i++) {
+      if (!formData.customSections[i].heading?.trim()) {
+        setValidationError(`Custom Section #${i + 1} requires a Section Heading.`);
+        setActiveTab('custom');
+        return;
+      }
     }
 
     if (isEditing) {
@@ -347,13 +435,24 @@ export const ResumeEditor = ({
           <span>Back to Resumes</span>
         </button>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          {isEditing && onViewHistory && (
+            <button
+              type="button"
+              className="btn-outline"
+              onClick={onViewHistory}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem' }}
+            >
+              <History size={15} />
+              <span>Version History</span>
+            </button>
+          )}
           <button
             type="button"
             className="btn-primary"
             onClick={handleSubmit}
             disabled={saving}
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#6366f1' }}
+            style={{ width: 'auto', display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#6366f1', padding: '9px 16px', fontSize: '0.88rem' }}
           >
             <Save size={16} />
             <span>{saving ? 'Saving...' : isEditing ? 'Save New Version' : 'Create Resume'}</span>
@@ -560,10 +659,9 @@ export const ResumeEditor = ({
                     <Trash2 size={16} />
                   </button>
                 </div>
-                <input
-                  type="text"
-                  value={Array.isArray(group.items) ? group.items.join(', ') : ''}
-                  onChange={(e) => handleUpdateSkillCategory(idx, group.category, e.target.value)}
+                <CommaSeparatedInput
+                  value={group.items}
+                  onChangeArray={(arr) => handleUpdateSkillCategory(idx, group.category, arr)}
                   placeholder="Comma-separated items (e.g. JavaScript, Python, Go)"
                 />
               </div>
@@ -785,10 +883,9 @@ export const ResumeEditor = ({
                   </div>
                   <div className="form-group">
                     <label>Technologies Used (comma-separated)</label>
-                    <input
-                      type="text"
-                      value={Array.isArray(proj.technologies) ? proj.technologies.join(', ') : ''}
-                      onChange={(e) => handleUpdateProject(idx, 'technologies', e.target.value.split(',').map((t) => t.trim()).filter(Boolean))}
+                    <CommaSeparatedInput
+                      value={proj.technologies}
+                      onChangeArray={(arr) => handleUpdateProject(idx, 'technologies', arr)}
                       placeholder="e.g. Go, Raft, Docker, gRPC"
                     />
                   </div>

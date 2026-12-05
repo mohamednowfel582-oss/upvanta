@@ -114,7 +114,7 @@ export const Navbar = () => {
         )}
 
         {isAuthenticated ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', maxWidth: '100%' }}>
             <Link
               to="/account"
               className="btn-outline"

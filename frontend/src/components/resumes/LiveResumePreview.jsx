@@ -7,7 +7,8 @@ export const LiveResumePreview = ({
   resumeId,
   currentVersion = 1,
   paidVersions = [],
-  onTriggerUnlock
+  onTriggerUnlock,
+  onNotify
 }) => {
   const [downloading, setDownloading] = useState(false);
   const [downloadMsg, setDownloadMsg] = useState(null);
@@ -21,7 +22,9 @@ export const LiveResumePreview = ({
 
   const handleDownloadClick = async () => {
     if (!resumeId) {
-      alert('Please save the resume first before generating the PDF.');
+      if (onNotify) {
+        onNotify('error', 'Please save the resume first before generating the PDF.');
+      }
       return;
     }
 
@@ -41,8 +44,8 @@ export const LiveResumePreview = ({
     } catch (err) {
       if (err.status === 402 || err.code === 'PAYMENT_REQUIRED') {
         onTriggerUnlock(currentVersion);
-      } else {
-        alert(err.message || 'Failed to download PDF.');
+      } else if (onNotify) {
+        onNotify('error', err.message || 'Failed to download PDF.');
       }
     } finally {
       setDownloading(false);
@@ -247,10 +250,10 @@ export const LiveResumePreview = ({
                       <span className="ats-tech-stack"> [{proj.technologies.join(', ')}]</span>
                     )}
                   </div>
-                  {proj.link && (
+                  {(proj.link || proj.githubLink) && (
                     <div className="ats-entry-dates">
-                      <a href={proj.link} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>
-                        {proj.link.replace(/^https?:\/\//, '')}
+                      <a href={proj.link || proj.githubLink} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>
+                        {(proj.link || proj.githubLink).replace(/^https?:\/\//, '')}
                       </a>
                     </div>
                   )}

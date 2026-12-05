@@ -41,12 +41,13 @@ export const ResumeHistory = ({ onDownloadPDF }) => {
 
   const handleDownload = async (item) => {
     try {
+      setError(null);
       setDownloadingId(item.id || item.orderId);
       await resumeAPI.downloadPDF(item.resumeId, item.version);
       // Re-fetch to update download count
       fetchHistory();
     } catch (err) {
-      alert(err.message || 'Failed to download PDF.');
+      setError(err.message || 'Failed to download PDF.');
     } finally {
       setDownloadingId(null);
     }
@@ -80,8 +81,8 @@ export const ResumeHistory = ({ onDownloadPDF }) => {
       </div>
 
       {/* Filter Tabs & Refresh */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-        <div style={{ display: 'flex', gap: '8px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <button
             className={`btn-filter ${filter === 'ALL' ? 'active' : ''}`}
             onClick={() => setFilter('ALL')}
@@ -130,7 +131,8 @@ export const ResumeHistory = ({ onDownloadPDF }) => {
           <table className="history-table">
             <thead>
               <tr>
-                <th>INVOICE NUMBER</th>
+                <th>INVOICE / ORDER ID</th>
+                <th>RESUME</th>
                 <th>VERSION</th>
                 <th>AMOUNT</th>
                 <th>STATUS</th>
@@ -147,7 +149,13 @@ export const ResumeHistory = ({ onDownloadPDF }) => {
                 return (
                   <tr key={item.id || item.orderId}>
                     <td style={{ fontFamily: 'monospace', fontWeight: 600 }}>
-                      {item.invoiceNumber || item.orderId}
+                      <div>{item.invoiceNumber || '—'}</div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 400 }}>
+                        {item.orderId}
+                      </div>
+                    </td>
+                    <td style={{ fontWeight: 500 }}>
+                      {item.resumeTitle || 'Resume'}
                     </td>
                     <td>
                       <span className="badge-version">v{item.version || 1}</span>

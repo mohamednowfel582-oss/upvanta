@@ -14,7 +14,8 @@ const {
   createOrder,
   verifyPaymentSignature,
   generateTestSignature,
-  getPublicKeyId
+  getPublicKeyId,
+  isTestMode
 } = require('../services/razorpayService');
 const { generateATSResumePDF } = require('../services/resumePdfService');
 
@@ -67,13 +68,22 @@ exports.requestResumeOTP = async (req, res) => {
       });
     }
 
+    if (targetVersion > (resume.version || 1)) {
+      return res.status(404).json({
+        success: false,
+        code: 'VERSION_NOT_FOUND',
+        message: `Resume version ${targetVersion} does not exist.`
+      });
+    }
+
     const now = new Date();
 
-    // Check for existing active unexpired OTP to enforce resend cooldown
+    // Check for existing active unexpired OTP for this version to enforce resend cooldown
     if (ResumeOTP.findOne) {
       const activeOTP = await ResumeOTP.findOne({
         userId: req.user._id,
         resumeId: resume._id,
+        resumeVersion: targetVersion,
         isUsed: false,
         isLocked: false,
         resendCooldownUntil: { $gt: now }
@@ -85,6 +95,7 @@ exports.requestResumeOTP = async (req, res) => {
           success: false,
           code: 'OTP_COOLDOWN_ACTIVE',
           message: `Please wait ${remainingSeconds} seconds before requesting a new verification code.`,
+          destination: targetEmail,
           remainingSeconds
         });
       }
@@ -463,11 +474,16 @@ exports.createResumePaymentOrder = async (req, res) => {
       downloadHistory: []
     });
 
-    // Generate precalculated test signature payload for test mode
-    const testPaymentId = `pay_res_test_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-    const testSignature = generateTestSignature(orderResult.order.id, testPaymentId);
-
-    const isTestMode = process.env.NODE_ENV !== 'production';
+    const testModeActive = isTestMode();
+    let testPaymentPayload = null;
+    if (testModeActive) {
+      const testPaymentId = `pay_res_test_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      const testSignature = generateTestSignature(orderResult.order.id, testPaymentId);
+      testPaymentPayload = {
+        paymentId: testPaymentId,
+        signature: testSignature
+      };
+    }
 
     return res.status(201).json({
       success: true,
@@ -481,14 +497,7 @@ exports.createResumePaymentOrder = async (req, res) => {
         keyId: getPublicKeyId(),
         resumeId: resume._id,
         version: targetVersion,
-        ...(isTestMode
-          ? {
-              testPayment: {
-                paymentId: testPaymentId,
-                signature: testSignature
-              }
-            }
-          : {})
+        ...(testPaymentPayload ? { testPayment: testPaymentPayload } : {})
       },
       verificationToken
     });
@@ -579,6 +588,15 @@ exports.verifyResumePayment = async (req, res) => {
       });
     }
 
+    // Cancelled orders cannot be verified after cancellation
+    if (payment.status === 'CANCELLED') {
+      return res.status(400).json({
+        success: false,
+        code: 'ORDER_CANCELLED',
+        message: 'This payment order was cancelled. Please create a new order.'
+      });
+    }
+
     // Cryptographic signature verification using HMAC-SHA256
     const isSignatureValid = verifyPaymentSignature({
       orderId,
@@ -610,10 +628,23 @@ exports.verifyResumePayment = async (req, res) => {
       });
     }
 
-    // Valid Payment: Activate download for this exact resumeVersion and assign unique invoice number
+    // Valid Payment: Activate download for this exact resumeVersion and assign unique persistent invoice number
     const now = new Date();
     const yearMonth = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const invoiceNumber = `INV-RES-${yearMonth}-${String(invoiceCounter++).padStart(4, '0')}`;
+    const prefix = `INV-RES-${yearMonth}-`;
+    let maxSeq = invoiceCounter - 1;
+    if (ResumePayment.find) {
+      const existingSuccess = await ResumePayment.find({ status: 'SUCCESS' });
+      for (const rec of existingSuccess || []) {
+        if (rec.invoiceNumber && String(rec.invoiceNumber).startsWith(prefix)) {
+          const seq = parseInt(String(rec.invoiceNumber).slice(prefix.length), 10);
+          if (!isNaN(seq) && seq > maxSeq) maxSeq = seq;
+        }
+      }
+    }
+    const nextSeq = maxSeq + 1;
+    invoiceCounter = nextSeq + 1;
+    const invoiceNumber = `${prefix}${String(nextSeq).padStart(4, '0')}`;
 
     payment.status = 'SUCCESS';
     payment.paymentId = paymentId;
@@ -688,6 +719,22 @@ exports.verifyResumePayment = async (req, res) => {
  */
 exports.handleResumePaymentFailure = async (req, res) => {
   try {
+    const resume = await Resume.findById(req.params.id);
+    if (!resume) {
+      return res.status(404).json({
+        success: false,
+        message: 'Resume not found.'
+      });
+    }
+
+    if (resume.userId.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        code: 'RESUME_ACCESS_DENIED',
+        message: 'Access denied: You do not own this resume.'
+      });
+    }
+
     const { orderId, status, failureReason } = req.body || {};
 
     if (!orderId) {
@@ -702,6 +749,28 @@ exports.handleResumePaymentFailure = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: 'Payment order not found.'
+      });
+    }
+
+    if (payment.userId.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'Payment record does not belong to the authenticated user.'
+      });
+    }
+
+    if (payment.resumeId.toString() !== resume._id.toString()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Payment order does not match this resume.'
+      });
+    }
+
+    if (payment.status === 'SUCCESS') {
+      return res.status(400).json({
+        success: false,
+        code: 'CANNOT_FAIL_PAID_ORDER',
+        message: 'Completed payment orders cannot be marked failed or cancelled.'
       });
     }
 
@@ -884,9 +953,18 @@ exports.getResumePaymentHistory = async (req, res) => {
       payments = await q;
     }
 
+    const resumeTitleMap = {};
+    if (Resume.find) {
+      const userResumes = await Resume.find({ userId: req.user._id });
+      for (const r of userResumes || []) {
+        resumeTitleMap[r._id.toString()] = r.title;
+      }
+    }
+
     const history = payments.map((p) => ({
       id: p._id,
       resumeId: p.resumeId,
+      resumeTitle: resumeTitleMap[p.resumeId?.toString()] || 'Deleted Resume',
       version: p.resumeVersion,
       amount: p.amount,
       currency: p.currency,

@@ -12,7 +12,10 @@ const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || 'vylo_rzp_mock_se
  * Check whether Razorpay service is in test mode
  */
 function isTestMode() {
-  return true;
+  return (
+    process.env.NODE_ENV !== 'production' &&
+    String(RAZORPAY_KEY_ID).startsWith('rzp_test_')
+  );
 }
 
 /**

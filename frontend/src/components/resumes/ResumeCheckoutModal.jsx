@@ -10,8 +10,16 @@ export const ResumeCheckoutModal = ({ resume, version, order, onSuccess, onClose
 
   if (!order) return null;
 
-  // 1. Simulate standard / verified Razorpay test payment
+  const hasTestModePayload = Boolean(order.testPayment?.paymentId && order.testPayment?.signature);
+  const hasLiveRazorpay = typeof window.Razorpay === 'function';
+
+  // 1. Complete backend-signed Razorpay Test Mode payment (only when backend issued testPayment)
   const handleCompletePayment = async () => {
+    if (!hasTestModePayload) {
+      setError('Test-mode simulation is disabled in production. Please use the live Razorpay checkout.');
+      return;
+    }
+
     try {
       setLoading(true);
       setError(null);
@@ -19,8 +27,8 @@ export const ResumeCheckoutModal = ({ resume, version, order, onSuccess, onClose
 
       const paymentData = {
         orderId: order.id || order.orderId,
-        paymentId: order.testPayment?.paymentId || `pay_res_test_${Date.now()}`,
-        signature: order.testPayment?.signature || 'simulated_valid_test_signature'
+        paymentId: order.testPayment.paymentId,
+        signature: order.testPayment.signature
       };
 
       const res = await resumeAPI.verifyPayment(resume._id, paymentData);
@@ -48,7 +56,7 @@ export const ResumeCheckoutModal = ({ resume, version, order, onSuccess, onClose
 
       await resumeAPI.verifyPayment(resume._id, {
         orderId: order.id || order.orderId,
-        paymentId: order.testPayment?.paymentId || `pay_res_test_${Date.now()}`,
+        paymentId: order.testPayment?.paymentId || `pay_tamper_${Date.now()}`,
         signature: 'invalid_tampered_signature_hex_payload_1234567890'
       });
 
@@ -79,9 +87,9 @@ export const ResumeCheckoutModal = ({ resume, version, order, onSuccess, onClose
     }
   };
 
-  // Standard live Razorpay checkout if window.Razorpay script exists
+  // Standard live Razorpay checkout if window.Razorpay script exists; test simulation only if backend issued testPayment
   const handleOpenStandardRazorpay = () => {
-    if (typeof window.Razorpay === 'function') {
+    if (hasLiveRazorpay) {
       const options = {
         key: order.keyId,
         amount: order.amountInPaise,
@@ -123,8 +131,10 @@ export const ResumeCheckoutModal = ({ resume, version, order, onSuccess, onClose
 
       const rzp = new window.Razorpay(options);
       rzp.open();
-    } else {
+    } else if (hasTestModePayload) {
       handleCompletePayment();
+    } else {
+      setError('Razorpay live checkout script failed to load. Please refresh and try again.');
     }
   };
 
@@ -199,20 +209,28 @@ export const ResumeCheckoutModal = ({ resume, version, order, onSuccess, onClose
               style={{ padding: '12px', fontSize: '0.95rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', backgroundColor: '#2ba640' }}
             >
               <CreditCard size={17} />
-              <span>{loading ? 'Processing Payment...' : 'Pay ₹50 & Unlock PDF (Test Mode)'}</span>
+              <span>
+                {loading
+                  ? 'Processing Payment...'
+                  : hasTestModePayload
+                  ? 'Pay ₹50 & Unlock PDF (Test Mode)'
+                  : 'Proceed to Pay ₹50'}
+              </span>
             </button>
 
-            <button
-              type="button"
-              className="btn-outline"
-              onClick={handleTestTampering}
-              disabled={loading}
-              style={{ padding: '9px', fontSize: '0.8rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', color: '#f59e0b', borderColor: 'rgba(245, 158, 11, 0.3)' }}
-              title="Test backend cryptographic signature verification by submitting invalid signature payload"
-            >
-              <Lock size={14} />
-              <span>Test Tampered Signature Security (Verify 400 Reject)</span>
-            </button>
+            {hasTestModePayload && (
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={handleTestTampering}
+                disabled={loading}
+                style={{ padding: '9px', fontSize: '0.8rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', color: '#f59e0b', borderColor: 'rgba(245, 158, 11, 0.3)' }}
+                title="Test backend cryptographic signature verification by submitting invalid signature payload"
+              >
+                <Lock size={14} />
+                <span>Test Tampered Signature Security (Verify 400 Reject)</span>
+              </button>
+            )}
 
             <button
               type="button"

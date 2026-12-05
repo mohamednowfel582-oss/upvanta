@@ -1,15 +1,19 @@
 /**
  * VYLO Module 4: ATS Resume PDF Generation Service
- * Generates standards-compliant, professional, ATS-optimized PDF 1.4 documents
+ * Generates standards-compliant, multi-page, ATS-optimized PDF 1.4 documents
  * using pure Node.js Buffer manipulation without external binaries or network dependencies.
  */
 
 /**
- * Escapes characters for PDF literal strings (parantheses and backslashes)
+ * Escapes characters for PDF literal strings (parentheses, backslashes, non-ASCII normalization)
  */
 function escapePdfText(str) {
   if (!str) return '';
   return String(str)
+    .replace(/\u2022/g, '-') // normalize bullet to WinAnsi-safe hyphen/dash if outside basic ASCII
+    .replace(/\u2013|\u2014/g, '-')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
     .replace(/\\/g, '\\\\')
     .replace(/\(/g, '\\(')
     .replace(/\)/g, '\\)')
@@ -17,28 +21,42 @@ function escapePdfText(str) {
 }
 
 /**
- * Wraps text to fit approximately within maxChars per line
+ * Wraps multiline text (preserving explicit newlines) to fit within maxChars per line
  */
-function wrapText(text, maxChars = 85) {
+function wrapText(text, maxChars = 88) {
   if (!text) return [];
-  const words = String(text).split(/\s+/);
+  const paragraphs = String(text).split(/\r?\n/);
   const lines = [];
-  let currentLine = '';
 
-  for (const word of words) {
-    if ((currentLine + ' ' + word).trim().length <= maxChars) {
-      currentLine = (currentLine + ' ' + word).trim();
-    } else {
-      if (currentLine) lines.push(currentLine);
-      currentLine = word;
+  for (const para of paragraphs) {
+    const trimmed = para.trim();
+    if (!trimmed) continue;
+    const words = trimmed.split(/\s+/);
+    let currentLine = '';
+
+    for (const word of words) {
+      if ((currentLine + ' ' + word).trim().length <= maxChars) {
+        currentLine = (currentLine + ' ' + word).trim();
+      } else {
+        if (currentLine) lines.push(currentLine);
+        if (word.length > maxChars) {
+          // Break very long single tokens (e.g. URLs)
+          for (let i = 0; i < word.length; i += maxChars) {
+            lines.push(word.slice(i, i + maxChars));
+          }
+          currentLine = '';
+        } else {
+          currentLine = word;
+        }
+      }
     }
+    if (currentLine) lines.push(currentLine);
   }
-  if (currentLine) lines.push(currentLine);
   return lines;
 }
 
 /**
- * Generates an ATS-compliant, single/multi-section PDF 1.4 document
+ * Generates an ATS-compliant, single/multi-page PDF 1.4 document with all 10 resume sections
  * @param {object} resume - Resume document
  * @param {object} [options]
  * @returns {Buffer} PDF binary buffer
@@ -48,47 +66,69 @@ function generateATSResumePDF(resume, options = {}) {
   const fullName = pInfo.fullName || 'Candidate Name';
   const targetRole = resume.targetRole || resume.title || '';
 
-  // Stream commands collector
-  const streamCommands = [];
-
-  // Start text object
-  streamCommands.push('BT');
-
+  const pages = [[]];
+  let currentCommands = pages[0];
   let currentY = 750;
   const leftX = 50;
+  const minY = 62;
 
-  // Helper to print text at coordinate
+  const startTextBlock = () => currentCommands.push('BT');
+  const endTextBlock = () => currentCommands.push('ET');
+
   const printText = (font, size, x, y, text) => {
-    streamCommands.push(`/${font} ${size} Tf`);
-    streamCommands.push(`${x} ${y} Td`);
-    streamCommands.push(`(${escapePdfText(text)}) Tj`);
-    // Reset relative coordinate system back to origin for predictable positioning
-    streamCommands.push(`-${x} -${y} Td`);
+    currentCommands.push(`/${font} ${size} Tf`);
+    currentCommands.push(`${x} ${y} Td`);
+    currentCommands.push(`(${escapePdfText(text)}) Tj`);
+    currentCommands.push(`-${x} -${y} Td`);
   };
 
-  // Helper for section headings
+  const newPage = () => {
+    endTextBlock();
+    const nextPageCmds = [];
+    pages.push(nextPageCmds);
+    currentCommands = nextPageCmds;
+    currentY = 750;
+    startTextBlock();
+  };
+
+  const ensureSpace = (neededHeight = 24) => {
+    if (currentY - neededHeight < minY) {
+      newPage();
+    }
+  };
+
   const printSectionHeader = (title) => {
-    currentY -= 18;
+    ensureSpace(44);
+    currentY -= 16;
     printText('F2', 11, leftX, currentY, title.toUpperCase());
     currentY -= 4;
-    // Draw horizontal line under section
-    streamCommands.push('ET');
-    streamCommands.push(`0.5 w 0.2 0.2 0.2 RG ${leftX} ${currentY} m 562 ${currentY} l S`);
-    streamCommands.push('BT');
-    currentY -= 12;
+    endTextBlock();
+    currentCommands.push(`0.5 w 0.2 0.2 0.2 RG ${leftX} ${currentY} m 562 ${currentY} l S`);
+    startTextBlock();
+    currentY -= 13;
   };
 
-  // 1. Header: Full Name
+  const printBulletBlock = (text, indent = 10, maxChars = 84) => {
+    const lines = wrapText(text, maxChars);
+    lines.forEach((line, idx) => {
+      ensureSpace(14);
+      const prefix = idx === 0 ? '* ' : '  ';
+      printText('F1', 8.5, leftX + indent, currentY, `${prefix}${line}`);
+      currentY -= 11;
+    });
+  };
+
+  startTextBlock();
+
+  // 1. Header: Full Name, Target Role, Contact Details
   printText('F2', 18, leftX, currentY, fullName);
   currentY -= 16;
 
-  // Target Role
   if (targetRole) {
     printText('F1', 11, leftX, currentY, targetRole);
     currentY -= 14;
   }
 
-  // Contact Details Line
   const contactParts = [];
   if (pInfo.email) contactParts.push(pInfo.email);
   if (pInfo.phone) contactParts.push(pInfo.phone);
@@ -97,10 +137,13 @@ function generateATSResumePDF(resume, options = {}) {
   if (pInfo.github) contactParts.push(pInfo.github.replace(/^https?:\/\/(www\.)?/, ''));
   if (pInfo.portfolio) contactParts.push(pInfo.portfolio.replace(/^https?:\/\/(www\.)?/, ''));
 
-  const contactLine = contactParts.join(' | ');
+  const contactLine = contactParts.join('  |  ');
   if (contactLine) {
-    printText('F1', 8.5, leftX, currentY, contactLine);
-    currentY -= 10;
+    const wrappedContact = wrapText(contactLine, 98);
+    for (const cLine of wrappedContact) {
+      printText('F1', 8.5, leftX, currentY, cLine);
+      currentY -= 11;
+    }
   }
 
   // 2. Professional Summary
@@ -108,7 +151,7 @@ function generateATSResumePDF(resume, options = {}) {
     printSectionHeader('Professional Summary');
     const summaryLines = wrapText(resume.summary.trim(), 90);
     for (const line of summaryLines) {
-      if (currentY < 70) break;
+      ensureSpace(14);
       printText('F1', 9, leftX, currentY, line);
       currentY -= 12;
     }
@@ -129,56 +172,60 @@ function generateATSResumePDF(resume, options = {}) {
     if (skillsList.length > 0) {
       printSectionHeader('Technical Skills');
       for (const skillItem of skillsList) {
-        if (currentY < 70) break;
         let lineText = '';
         if (typeof skillItem === 'string') {
-          lineText = `• ${skillItem}`;
-        } else if (skillItem.category && skillItem.items) {
-          const itemsStr = Array.isArray(skillItem.items) ? skillItem.items.join(', ') : skillItem.items;
-          lineText = `• ${skillItem.category}: ${itemsStr}`;
+          lineText = skillItem;
+        } else if (skillItem.category && Array.isArray(skillItem.items) && skillItem.items.length > 0) {
+          lineText = `${skillItem.category}: ${skillItem.items.join(', ')}`;
+        } else if (skillItem.category && typeof skillItem.items === 'string' && skillItem.items.trim()) {
+          lineText = `${skillItem.category}: ${skillItem.items}`;
         } else if (skillItem.name) {
-          lineText = `• ${skillItem.name}`;
+          lineText = skillItem.name;
         }
 
         if (lineText) {
-          const wrapped = wrapText(lineText, 88);
-          for (const wLine of wrapped) {
-            printText('F1', 9, leftX, currentY, wLine);
-            currentY -= 12;
-          }
+          printBulletBlock(lineText, 6, 86);
         }
       }
     }
   }
 
-  // 4. Experience & Internships
+  // 4. Work Experience & Internships
   if (Array.isArray(resume.experience) && resume.experience.length > 0) {
     printSectionHeader('Work Experience & Internships');
     for (const exp of resume.experience) {
-      if (currentY < 80) break;
-      const roleCompany = `${exp.role || 'Role'} | ${exp.company || 'Company'}`;
-      const dateLoc = `${exp.startDate || ''} - ${exp.current ? 'Present' : exp.endDate || ''}${exp.location ? ' | ' + exp.location : ''}`;
+      ensureSpace(32);
+      const roleTitle = exp.role || exp.position || 'Role';
+      const roleCompany = exp.company ? `${roleTitle} | ${exp.company}` : roleTitle;
+      const dateStr = [exp.startDate, exp.current ? 'Present' : exp.endDate]
+        .filter(Boolean)
+        .join(' - ');
+      const dateLoc = `${dateStr}${exp.location ? (dateStr ? ' | ' : '') + exp.location : ''}`;
 
-      printText('F2', 9.5, leftX, currentY, roleCompany);
-      printText('F1', 8.5, 380, currentY, dateLoc);
-      currentY -= 13;
-
-      if (exp.description) {
-        const descLines = wrapText(exp.description, 88);
-        for (const dl of descLines) {
-          if (currentY < 60) break;
-          printText('F1', 8.5, leftX + 10, currentY, `• ${dl}`);
-          currentY -= 11;
+      if (roleCompany.length > 52 && dateLoc) {
+        for (const rLine of wrapText(roleCompany, 84)) {
+          ensureSpace(14);
+          printText('F2', 9.5, leftX, currentY, rLine);
+          currentY -= 12;
         }
+        printText('F1', 8.5, leftX, currentY, dateLoc);
+        currentY -= 12;
+      } else {
+        printText('F2', 9.5, leftX, currentY, roleCompany);
+        if (dateLoc) {
+          printText('F1', 8.5, 375, currentY, dateLoc.slice(0, 38));
+        }
+        currentY -= 13;
+      }
+
+      if (exp.description && exp.description.trim()) {
+        printBulletBlock(exp.description, 10, 84);
       }
 
       if (Array.isArray(exp.highlights)) {
         for (const hl of exp.highlights) {
-          if (currentY < 60) break;
-          const hmLines = wrapText(hl, 85);
-          for (const hlLine of hmLines) {
-            printText('F1', 8.5, leftX + 10, currentY, `• ${hlLine}`);
-            currentY -= 11;
+          if (hl && hl.trim()) {
+            printBulletBlock(hl, 10, 84);
           }
         }
       }
@@ -186,116 +233,188 @@ function generateATSResumePDF(resume, options = {}) {
     }
   }
 
-  // 5. Projects
+  // 5. Education
+  if (Array.isArray(resume.education) && resume.education.length > 0) {
+    printSectionHeader('Education');
+    for (const edu of resume.education) {
+      ensureSpace(30);
+      const dates = [edu.startDate, edu.current ? 'Present' : edu.endDate].filter(Boolean).join(' - ');
+      const inst = edu.institution || 'University';
+
+      if (inst.length > 56 && dates) {
+        printText('F2', 9.5, leftX, currentY, inst);
+        currentY -= 12;
+        printText('F1', 8.5, leftX, currentY, dates);
+        currentY -= 12;
+      } else {
+        printText('F2', 9.5, leftX, currentY, inst);
+        if (dates) {
+          printText('F1', 8.5, 420, currentY, dates);
+        }
+        currentY -= 12;
+      }
+
+      const degreeStudy = `${edu.degree || 'Degree'}${edu.fieldOfStudy ? ' in ' + edu.fieldOfStudy : ''}`;
+      let detailStr = degreeStudy;
+      if (edu.grade) detailStr += ` | Grade: ${edu.grade}`;
+      if (edu.location) detailStr += ` | ${edu.location}`;
+
+      for (const dLine of wrapText(detailStr, 86)) {
+        ensureSpace(14);
+        printText('F1', 8.5, leftX + 10, currentY, dLine);
+        currentY -= 12;
+      }
+
+      if (Array.isArray(edu.highlights)) {
+        for (const hl of edu.highlights) {
+          if (hl && hl.trim()) {
+            printBulletBlock(hl, 10, 84);
+          }
+        }
+      }
+      currentY -= 3;
+    }
+  }
+
+  // 6. Key Projects
   if (Array.isArray(resume.projects) && resume.projects.length > 0) {
     printSectionHeader('Key Projects');
     for (const proj of resume.projects) {
-      if (currentY < 80) break;
-      const techs = Array.isArray(proj.technologies) ? ` (${proj.technologies.join(', ')})` : '';
+      ensureSpace(30);
+      const techs = Array.isArray(proj.technologies) && proj.technologies.length > 0
+        ? ` (${proj.technologies.join(', ')})`
+        : '';
       const projTitle = `${proj.title || 'Project'}${techs}`;
-      const projLink = proj.link || proj.githubLink || '';
+      const projLink = (proj.link || proj.githubLink || '').replace(/^https?:\/\//, '');
 
-      printText('F2', 9.5, leftX, currentY, projTitle);
-      if (projLink) {
-        printText('F1', 8, 420, currentY, projLink.replace(/^https?:\/\//, '').slice(0, 30));
-      }
-      currentY -= 13;
-
-      if (proj.description) {
-        const pLines = wrapText(proj.description, 88);
-        for (const pl of pLines) {
-          if (currentY < 60) break;
-          printText('F1', 8.5, leftX + 10, currentY, `• ${pl}`);
-          currentY -= 11;
+      if (projTitle.length > 52 && projLink) {
+        for (const pLine of wrapText(projTitle, 84)) {
+          ensureSpace(14);
+          printText('F2', 9.5, leftX, currentY, pLine);
+          currentY -= 12;
         }
+        printText('F1', 8, leftX, currentY, projLink.slice(0, 84));
+        currentY -= 12;
+      } else {
+        printText('F2', 9.5, leftX, currentY, projTitle);
+        if (projLink) {
+          printText('F1', 8, 410, currentY, projLink.slice(0, 34));
+        }
+        currentY -= 13;
+      }
+
+      if (proj.description && proj.description.trim()) {
+        printBulletBlock(proj.description, 10, 84);
       }
 
       if (Array.isArray(proj.highlights)) {
         for (const ph of proj.highlights) {
-          if (currentY < 60) break;
-          printText('F1', 8.5, leftX + 10, currentY, `• ${ph}`);
-          currentY -= 11;
+          if (ph && ph.trim()) {
+            printBulletBlock(ph, 10, 84);
+          }
         }
       }
       currentY -= 4;
     }
   }
 
-  // 6. Education
-  if (Array.isArray(resume.education) && resume.education.length > 0) {
-    printSectionHeader('Education');
-    for (const edu of resume.education) {
-      if (currentY < 70) break;
-      const degreeStudy = `${edu.degree || 'Degree'}${edu.fieldOfStudy ? ' in ' + edu.fieldOfStudy : ''}`;
-      const dates = `${edu.startDate || ''} - ${edu.current ? 'Present' : edu.endDate || ''}`;
-
-      printText('F2', 9.5, leftX, currentY, edu.institution || 'University');
-      printText('F1', 8.5, 420, currentY, dates);
-      currentY -= 12;
-
-      let detailStr = degreeStudy;
-      if (edu.grade) detailStr += ` | Grade: ${edu.grade}`;
-      if (edu.location) detailStr += ` | ${edu.location}`;
-      printText('F1', 8.5, leftX + 10, currentY, detailStr);
-      currentY -= 14;
-    }
-  }
-
-  // 7. Certifications & Achievements
+  // 7. Certifications
   if (Array.isArray(resume.certifications) && resume.certifications.length > 0) {
     printSectionHeader('Certifications');
     for (const cert of resume.certifications) {
-      if (currentY < 60) break;
-      const certLine = `• ${cert.name || 'Certification'}${cert.issuer ? ' — ' + cert.issuer : ''}${cert.issueDate ? ' (' + cert.issueDate + ')' : ''}`;
-      printText('F1', 8.5, leftX + 10, currentY, certLine);
-      currentY -= 12;
+      const certLine = `${cert.name || 'Certification'}${cert.issuer ? ' - ' + cert.issuer : ''}${cert.issueDate ? ' (' + cert.issueDate + ')' : ''}${cert.credentialUrl ? ' | ' + cert.credentialUrl.replace(/^https?:\/\//, '') : ''}`;
+      printBulletBlock(certLine, 6, 86);
     }
   }
 
-  // 8. Languages
+  // 8. Honors & Achievements
+  if (Array.isArray(resume.achievements) && resume.achievements.length > 0) {
+    printSectionHeader('Honors & Achievements');
+    for (const ach of resume.achievements) {
+      const achLine = `${ach.title || 'Achievement'}${ach.date ? ' (' + ach.date + ')' : ''}${ach.description ? ': ' + ach.description : ''}`;
+      printBulletBlock(achLine, 6, 86);
+    }
+  }
+
+  // 9. Languages
   if (Array.isArray(resume.languages) && resume.languages.length > 0) {
     printSectionHeader('Languages');
     const langStr = resume.languages
       .map((l) => (typeof l === 'string' ? l : `${l.language} (${l.proficiency || 'Fluent'})`))
-      .join('  •  ');
-    printText('F1', 8.5, leftX + 10, currentY, langStr);
-    currentY -= 14;
+      .join('  |  ');
+    for (const lLine of wrapText(langStr, 86)) {
+      ensureSpace(14);
+      printText('F1', 8.5, leftX + 6, currentY, lLine);
+      currentY -= 13;
+    }
   }
 
-  // Footer: Document Watermark & Version
-  const footerText = `VYLO Premium Resume Builder | ATS Verified | Version ${resume.version || 1} | Generated ${new Date().toISOString().slice(0, 10)}`;
-  printText('F1', 7.5, leftX, 35, footerText);
+  // 10. Custom Sections
+  if (Array.isArray(resume.customSections) && resume.customSections.length > 0) {
+    for (const sec of resume.customSections) {
+      if (!sec || (!sec.heading && !sec.content && (!Array.isArray(sec.items) || sec.items.length === 0))) {
+        continue;
+      }
+      printSectionHeader(sec.heading || 'Additional Information');
+      if (sec.content && sec.content.trim()) {
+        for (const cLine of wrapText(sec.content, 88)) {
+          ensureSpace(14);
+          printText('F1', 8.5, leftX + 6, currentY, cLine);
+          currentY -= 12;
+        }
+      }
+      if (Array.isArray(sec.items)) {
+        for (const item of sec.items) {
+          if (item && item.trim()) {
+            printBulletBlock(item, 6, 86);
+          }
+        }
+      }
+    }
+  }
 
-  // End text object
-  streamCommands.push('ET');
+  endTextBlock();
 
-  const streamContent = streamCommands.join('\n');
-  const streamLength = Buffer.byteLength(streamContent, 'utf8');
+  // Add footer watermark & page number to every generated page
+  const totalPages = pages.length;
+  const generatedDate = new Date().toISOString().slice(0, 10);
+  pages.forEach((pageCmds, pageIdx) => {
+    const footerText = `VYLO Premium Resume Builder | ATS Verified | Version ${resume.version || 1} | Page ${pageIdx + 1} of ${totalPages} | Generated ${generatedDate}`;
+    pageCmds.push('BT');
+    pageCmds.push('/F1 7.5 Tf');
+    pageCmds.push(`${leftX} 30 Td`);
+    pageCmds.push(`(${escapePdfText(footerText)}) Tj`);
+    pageCmds.push(`-${leftX} -30 Td`);
+    pageCmds.push('ET');
+  });
 
-  // Build PDF 1.4 Object Structure
+  // Build Multi-Page PDF 1.4 Object Structure
+  // Obj 1: Catalog, Obj 2: Pages, Obj 3: Font F1, Obj 4: Font F2
+  // Followed by pairs of (Page Obj, Content Stream Obj)
   const objects = [];
+  const firstPageObjNum = 5;
+  const kidsRefs = pages.map((_, idx) => `${firstPageObjNum + idx * 2} 0 R`).join(' ');
 
-  // Obj 1: Catalog
   objects.push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj');
+  objects.push(`2 0 obj\n<< /Type /Pages /Kids [${kidsRefs}] /Count ${totalPages} >>\nendobj`);
+  objects.push('3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj');
+  objects.push('4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj');
 
-  // Obj 2: Pages
-  objects.push('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj');
+  pages.forEach((pageCmds, idx) => {
+    const pageObjNum = firstPageObjNum + idx * 2;
+    const streamObjNum = pageObjNum + 1;
+    const streamContent = pageCmds.join('\n');
+    const streamLength = Buffer.byteLength(streamContent, 'utf8');
 
-  // Obj 3: Page (Letter 612x792)
-  objects.push(
-    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj'
-  );
+    objects.push(
+      `${pageObjNum} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${streamObjNum} 0 R >>\nendobj`
+    );
+    objects.push(
+      `${streamObjNum} 0 obj\n<< /Length ${streamLength} >>\nstream\n${streamContent}\nendstream\nendobj`
+    );
+  });
 
-  // Obj 4: Regular Font (Helvetica)
-  objects.push('4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj');
-
-  // Obj 5: Bold Font (Helvetica-Bold)
-  objects.push('5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj');
-
-  // Obj 6: Content Stream
-  objects.push(`6 0 obj\n<< /Length ${streamLength} >>\nstream\n${streamContent}\nendstream\nendobj`);
-
-  // Assemble file with Byte Offsets
+  // Assemble file with exact byte offsets
   let pdfBuffer = Buffer.from('%PDF-1.4\n', 'utf8');
   const xrefOffsets = [];
 

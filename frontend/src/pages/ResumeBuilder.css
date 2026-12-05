@@ -41,11 +41,13 @@
 
 .resume-nav-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   background-color: var(--bg-surface);
   padding: 4px;
   border-radius: 8px;
   border: 1px solid var(--border-color);
+  max-width: 100%;
 }
 
 .resume-nav-tab {
@@ -75,7 +77,7 @@
 /* Dashboard Grid */
 .resume-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
   gap: 20px;
 }
 
@@ -134,6 +136,7 @@
 .resume-card-actions {
   margin-top: auto;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
@@ -253,6 +256,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
   padding: 14px 20px;
   background-color: var(--bg-card);
   border-bottom: 1px solid var(--border-color);
@@ -338,7 +343,10 @@
 
 .form-group input,
 .form-group textarea,
-.form-group select {
+.form-group select,
+.card-item-entry input:not([type="checkbox"]),
+.card-item-entry textarea,
+.card-item-entry select {
   width: 100%;
   padding: 10px 12px;
   background-color: var(--bg-main);
@@ -353,7 +361,10 @@
 
 .form-group input:focus,
 .form-group textarea:focus,
-.form-group select:focus {
+.form-group select:focus,
+.card-item-entry input:not([type="checkbox"]):focus,
+.card-item-entry textarea:focus,
+.card-item-entry select:focus {
   border-color: #6366f1;
 }
 
@@ -393,6 +404,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
   padding: 12px 18px;
   background-color: var(--bg-card);
   border-bottom: 1px solid var(--border-color);
@@ -456,6 +469,7 @@
   line-height: 1.5;
   color: #333333;
   margin: 0;
+  white-space: pre-line;
 }
 
 .ats-skills-list {
@@ -479,6 +493,8 @@
   display: flex;
   justify-content: space-between;
   align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
   font-size: 0.84rem;
   margin-bottom: 3px;
 }
@@ -498,6 +514,7 @@
   color: #444444;
   line-height: 1.4;
   margin: 2px 0 4px 0;
+  white-space: pre-line;
 }
 
 .ats-bullet-list {
@@ -693,10 +710,55 @@
   }
 }
 
+/* Responsive Adjustments */
+@media (max-width: 1080px) {
+  .resume-preview-container {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .resume-builder-page {
+    padding: 14px;
+  }
+  .resume-header-title h1 {
+    font-size: 1.3rem;
+  }
+  .resume-nav-tabs {
+    width: 100%;
+  }
+  .resume-nav-tab {
+    flex: 1;
+    justify-content: center;
+    padding: 8px 10px;
+    font-size: 0.78rem;
+  }
+  .resume-editor-form {
+    padding: 14px;
+    max-height: none;
+  }
+  .resume-paper {
+    padding: 18px;
+    max-height: none;
+  }
+  .ats-entry-dates {
+    text-align: left;
+  }
+  .resume-history-container {
+    padding: 14px;
+  }
+}
+
 /* Print Styles */
 @media print {
   body * {
     visibility: hidden;
+  }
+  .resume-preview-container {
+    position: static !important;
+    overflow: visible !important;
+    border: none !important;
+    background: transparent !important;
   }
   .printable-resume,
   .printable-resume * {

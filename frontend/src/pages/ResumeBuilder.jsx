@@ -1,15 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   FileText,
   Plus,
   History,
   LayoutDashboard,
-  Sparkles,
-  ArrowLeft,
   CheckCircle,
   AlertCircle
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { Link, useLocation, useNavigate, useParams } from '../Router';
 import { resumeAPI } from '../services/api';
 import { ResumeDashboard } from '../components/resumes/ResumeDashboard';
 import { ResumeEditor } from '../components/resumes/ResumeEditor';
@@ -21,11 +20,45 @@ import { ResumeVersionModal } from '../components/resumes/ResumeVersionModal';
 import { ResumeHistory } from '../components/resumes/ResumeHistory';
 import './ResumeBuilder.css';
 
+const createEmptyDraft = (user) => ({
+  title: 'New Resume',
+  targetRole: 'Software Engineer',
+  isDefault: false,
+  personalInfo: {
+    fullName: user?.name || '',
+    email: user?.email || '',
+    phone: user?.mobile || '',
+    location: '',
+    linkedin: '',
+    github: '',
+    portfolio: ''
+  },
+  summary: '',
+  skills: [
+    { category: 'Languages', items: ['JavaScript', 'TypeScript'] },
+    { category: 'Frameworks', items: ['React', 'Node.js'] }
+  ],
+  experience: [],
+  education: [],
+  projects: [],
+  certifications: [],
+  achievements: [],
+  languages: [{ language: 'English', proficiency: 'Fluent' }],
+  customSections: [],
+  changeSummary: ''
+});
+
 export const ResumeBuilder = () => {
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, loading: authLoading } = useAuth();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const { id: routeResumeId } = useParams();
 
   // Navigation mode: 'DASHBOARD' | 'EDITOR' | 'TRANSACTIONS'
-  const [viewMode, setViewMode] = useState('DASHBOARD');
+  const [viewMode, setViewMode] = useState(() => {
+    if (pathname === '/resumes/new' || routeResumeId) return 'EDITOR';
+    return 'DASHBOARD';
+  });
 
   // Resumes list & selected resume for editor/preview
   const [resumes, setResumes] = useState([]);
@@ -33,6 +66,7 @@ export const ResumeBuilder = () => {
   const [saving, setSaving] = useState(false);
   const [selectedResume, setSelectedResume] = useState(null);
   const [previewData, setPreviewData] = useState(null);
+  const [editorKey, setEditorKey] = useState(1);
 
   // Modals state
   const [activeModal, setActiveModal] = useState(null); // 'OTP' | 'CHECKOUT' | 'INVOICE' | 'VERSION_HISTORY'
@@ -45,66 +79,106 @@ export const ResumeBuilder = () => {
   // Global alerts
   const [alert, setAlert] = useState(null);
 
-  const fetchResumes = async () => {
+  const showAlert = useCallback((type, message) => {
+    setAlert({ type, message });
+    setTimeout(() => {
+      setAlert((prev) => (prev?.message === message ? null : prev));
+    }, 5000);
+  }, []);
+
+  const fetchResumes = useCallback(async () => {
+    if (!isAuthenticated) {
+      setLoading(false);
+      return [];
+    }
+
     try {
       setLoading(true);
       const res = await resumeAPI.getResumes();
       if (res && res.success) {
-        setResumes(res.resumes || []);
+        const list = res.resumes || [];
+        setResumes(list);
+        return list;
       }
+      return [];
     } catch (err) {
       console.error('Failed to load resumes:', err);
       showAlert('error', err.message || 'Failed to load resumes.');
+      return [];
     } finally {
       setLoading(false);
     }
-  };
+  }, [isAuthenticated, showAlert]);
 
   useEffect(() => {
-    fetchResumes();
-  }, []);
+    if (!authLoading) {
+      fetchResumes();
+    }
+  }, [authLoading, fetchResumes]);
 
-  const showAlert = (type, message) => {
-    setAlert({ type, message });
-    setTimeout(() => setAlert(null), 5000);
-  };
+  // Synchronize direct URL navigation (/resumes, /resumes/new, /resumes/:id)
+  useEffect(() => {
+    if (!isAuthenticated || authLoading) return;
+
+    if (pathname === '/resumes/new') {
+      setSelectedResume(null);
+      setPreviewData(createEmptyDraft(user));
+      setEditorKey((k) => k + 1);
+      setViewMode('EDITOR');
+    } else if (routeResumeId) {
+      const existing = resumes.find((r) => r._id === routeResumeId);
+      if (existing) {
+        setSelectedResume(existing);
+        setPreviewData(existing);
+        setEditorKey((k) => k + 1);
+        setViewMode('EDITOR');
+      } else if (!loading) {
+        resumeAPI
+          .getResumeById(routeResumeId)
+          .then((res) => {
+            if (res && res.success && res.resume) {
+              setSelectedResume(res.resume);
+              setPreviewData(res.resume);
+              setEditorKey((k) => k + 1);
+              setViewMode('EDITOR');
+            }
+          })
+          .catch((err) => {
+            showAlert('error', err.message || 'Unable to load the requested resume.');
+            setViewMode('DASHBOARD');
+            navigate('/resumes', { replace: true });
+          });
+      }
+    }
+  }, [pathname, routeResumeId, isAuthenticated, authLoading, resumes.length]);
 
   // --- Actions ---
 
+  const handleGoDashboard = () => {
+    setViewMode('DASHBOARD');
+    if (pathname !== '/resumes') {
+      navigate('/resumes');
+    }
+  };
+
   const handleCreateNew = () => {
     setSelectedResume(null);
-    setPreviewData({
-      title: 'New Resume',
-      targetRole: 'Software Engineer',
-      personalInfo: {
-        fullName: user?.name || '',
-        email: user?.email || '',
-        phone: user?.mobile || '',
-        location: '',
-        linkedin: '',
-        github: '',
-        portfolio: ''
-      },
-      summary: '',
-      skills: [
-        { category: 'Languages', items: ['JavaScript', 'TypeScript'] },
-        { category: 'Frameworks', items: ['React', 'Node.js'] }
-      ],
-      experience: [],
-      education: [],
-      projects: [],
-      certifications: [],
-      achievements: [],
-      languages: [{ language: 'English', proficiency: 'Fluent' }],
-      customSections: []
-    });
+    setPreviewData(createEmptyDraft(user));
+    setEditorKey((k) => k + 1);
     setViewMode('EDITOR');
+    if (pathname !== '/resumes/new') {
+      navigate('/resumes/new');
+    }
   };
 
   const handleEdit = (resume) => {
     setSelectedResume(resume);
     setPreviewData(resume);
+    setEditorKey((k) => k + 1);
     setViewMode('EDITOR');
+    if (resume?._id && pathname !== `/resumes/${resume._id}`) {
+      navigate(`/resumes/${resume._id}`);
+    }
   };
 
   const handleDuplicate = (resume) => {
@@ -116,10 +190,12 @@ export const ResumeBuilder = () => {
       isDefault: false,
       paidVersions: [],
       paidDownloadActive: false,
-      versionHistory: []
+      versionHistory: [],
+      changeSummary: ''
     };
     setSelectedResume(null);
     setPreviewData(duplicated);
+    setEditorKey((k) => k + 1);
     setViewMode('EDITOR');
     showAlert('info', `Duplicating "${resume.title}". Save to store as a new resume.`);
   };
@@ -131,6 +207,10 @@ export const ResumeBuilder = () => {
     try {
       setLoading(true);
       await resumeAPI.deleteResume(id);
+      if (selectedResume?._id === id) {
+        setSelectedResume(null);
+        setPreviewData(null);
+      }
       showAlert('success', `Resume "${title}" deleted successfully.`);
       await fetchResumes();
     } catch (err) {
@@ -162,6 +242,7 @@ export const ResumeBuilder = () => {
         if (res && res.success) {
           setSelectedResume(res.resume);
           setPreviewData(res.resume);
+          setEditorKey((k) => k + 1);
           showAlert('success', `Resume updated to Version ${res.resume.version}.`);
           await fetchResumes();
         }
@@ -171,8 +252,12 @@ export const ResumeBuilder = () => {
         if (res && res.success) {
           setSelectedResume(res.resume);
           setPreviewData(res.resume);
+          setEditorKey((k) => k + 1);
           showAlert('success', 'New resume created successfully.');
           await fetchResumes();
+          if (res.resume?._id) {
+            navigate(`/resumes/${res.resume._id}`, { replace: true });
+          }
         }
       }
     } catch (err) {
@@ -185,25 +270,27 @@ export const ResumeBuilder = () => {
   // --- Payment & PDF Generation Flow ---
 
   const handleTriggerDownload = async (resume, version) => {
+    if (!resume?._id) {
+      showAlert('error', 'Please save the resume first before generating the PDF.');
+      return;
+    }
+
     const targetVersion = version || resume.version || 1;
     const isPaid = Array.isArray(resume.paidVersions) && resume.paidVersions.includes(targetVersion);
 
     if (isPaid) {
-      // Direct download
       try {
         showAlert('info', `Downloading Version ${targetVersion} PDF...`);
         await resumeAPI.downloadPDF(resume._id, targetVersion);
         showAlert('success', 'PDF downloaded successfully!');
       } catch (err) {
-        if (err.status === 402) {
-          // Fallback if payment state out-of-sync
+        if (err.status === 402 || err.code === 'PAYMENT_REQUIRED') {
           startUnlockWorkflow(resume, targetVersion);
         } else {
           showAlert('error', err.message || 'Failed to download PDF.');
         }
       }
     } else {
-      // Start 10-step payment workflow
       startUnlockWorkflow(resume, targetVersion);
     }
   };
@@ -242,36 +329,76 @@ export const ResumeBuilder = () => {
 
   const handlePaymentSuccess = async (res) => {
     setActiveModal(null);
+    setVerificationToken(null);
     setVerifiedPayment(res.payment);
     setActiveModal('INVOICE');
     showAlert('success', `Version ${res.payment?.version || modalTargetVersion} unlocked successfully!`);
     await fetchResumes();
 
-    // If currently editing this resume, update its paidVersions
+    const paidVer = res.payment?.version || modalTargetVersion;
     if (selectedResume && selectedResume._id === modalTargetResume._id) {
+      const nextPaid = Array.isArray(selectedResume.paidVersions)
+        ? Array.from(new Set([...selectedResume.paidVersions, paidVer]))
+        : [paidVer];
       const updated = {
         ...selectedResume,
-        paidVersions: [...(selectedResume.paidVersions || []), res.payment?.version || modalTargetVersion]
+        paidVersions: nextPaid,
+        paidDownloadActive: selectedResume.version === paidVer ? true : selectedResume.paidDownloadActive
       };
       setSelectedResume(updated);
-      setPreviewData(updated);
+      setPreviewData((prev) => ({ ...(prev || updated), paidVersions: nextPaid }));
     }
   };
 
   const handleRestoreVersion = (snapshot, version) => {
-    setPreviewData({
+    if (!modalTargetResume) return;
+    const restoredDraft = {
       ...snapshot,
+      isDefault: modalTargetResume.isDefault,
       changeSummary: `Restored from Version ${version} snapshot`
-    });
+    };
+    setSelectedResume(modalTargetResume);
+    setPreviewData(restoredDraft);
+    setEditorKey((k) => k + 1);
+    setViewMode('EDITOR');
+    if (modalTargetResume._id && pathname !== `/resumes/${modalTargetResume._id}`) {
+      navigate(`/resumes/${modalTargetResume._id}`);
+    }
     showAlert('info', `Loaded Version ${version} snapshot into the editor. Save to commit as a new version.`);
   };
+
+  if (!isAuthenticated && !authLoading) {
+    return (
+      <div className="resume-builder-page">
+        <div className="resume-empty-state" style={{ maxWidth: '560px', margin: '40px auto' }}>
+          <div className="empty-state-icon">
+            <FileText size={40} color="#6366f1" />
+          </div>
+          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ffffff', marginBottom: '10px' }}>
+            VYLO Premium Resume Builder
+          </h2>
+          <p style={{ color: 'var(--text-secondary)', lineHeight: '1.5', fontSize: '0.92rem', marginBottom: '24px' }}>
+            Sign in to create ATS-optimized resumes, manage multiple resume versions, and generate verified PDFs.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <Link to="/login" className="btn-primary" style={{ width: 'auto', padding: '10px 24px', backgroundColor: '#6366f1' }}>
+              Sign In to Continue
+            </Link>
+            <Link to="/register" className="btn-outline" style={{ padding: '10px 20px' }}>
+              Create Free Account
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="resume-builder-page">
       {/* Top Header */}
       <div className="resume-header-bar">
         <div className="resume-header-title">
-          <div className="empty-state-icon" style={{ width: '44px', height: '44px', margin: 0 }}>
+          <div className="empty-state-icon" style={{ width: '44px', height: '44px', margin: 0, flexShrink: 0 }}>
             <FileText size={24} color="#6366f1" />
           </div>
           <div>
@@ -284,14 +411,14 @@ export const ResumeBuilder = () => {
         <div className="resume-nav-tabs">
           <button
             className={`resume-nav-tab ${viewMode === 'DASHBOARD' ? 'active' : ''}`}
-            onClick={() => setViewMode('DASHBOARD')}
+            onClick={handleGoDashboard}
           >
             <LayoutDashboard size={15} />
             <span>My Resumes</span>
           </button>
 
           <button
-            className={`resume-nav-tab ${viewMode === 'EDITOR' ? 'active' : ''}`}
+            className={`resume-nav-tab ${viewMode === 'EDITOR' && !selectedResume?._id ? 'active' : ''}`}
             onClick={handleCreateNew}
           >
             <Plus size={15} />
@@ -300,7 +427,10 @@ export const ResumeBuilder = () => {
 
           <button
             className={`resume-nav-tab ${viewMode === 'TRANSACTIONS' ? 'active' : ''}`}
-            onClick={() => setViewMode('TRANSACTIONS')}
+            onClick={() => {
+              setViewMode('TRANSACTIONS');
+              if (pathname !== '/resumes') navigate('/resumes');
+            }}
           >
             <History size={15} />
             <span>Orders & Downloads</span>
@@ -311,6 +441,7 @@ export const ResumeBuilder = () => {
       {/* Global Alert */}
       {alert && (
         <div
+          role="alert"
           style={{
             marginBottom: '20px',
             padding: '12px 16px',
@@ -367,11 +498,20 @@ export const ResumeBuilder = () => {
       {viewMode === 'EDITOR' && (
         <div className="resume-editor-workspace">
           <ResumeEditor
+            key={editorKey}
             initialData={previewData || {}}
             isEditing={Boolean(selectedResume?._id)}
             saving={saving}
             onSave={handleSave}
-            onCancel={() => setViewMode('DASHBOARD')}
+            onCancel={handleGoDashboard}
+            onViewHistory={
+              selectedResume?._id
+                ? () => {
+                    setModalTargetResume(selectedResume);
+                    setActiveModal('VERSION_HISTORY');
+                  }
+                : null
+            }
             onChange={(updatedForm) => setPreviewData(updatedForm)}
           />
 
@@ -381,6 +521,7 @@ export const ResumeBuilder = () => {
             currentVersion={selectedResume?.version || 1}
             paidVersions={selectedResume?.paidVersions || []}
             onTriggerUnlock={(version) => handleTriggerDownload(selectedResume, version)}
+            onNotify={showAlert}
           />
         </div>
       )}
@@ -428,6 +569,7 @@ export const ResumeBuilder = () => {
         <ResumeVersionModal
           resume={modalTargetResume}
           onRestoreVersion={handleRestoreVersion}
+          onDownloadVersion={(ver) => handleTriggerDownload(modalTargetResume, ver)}
           onClose={() => setActiveModal(null)}
         />
       )}

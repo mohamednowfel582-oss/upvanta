@@ -82,13 +82,15 @@ button {
 
 /* Top Navbar */
 .navbar {
-  height: 60px;
+  min-height: 60px;
   background-color: var(--bg-main);
   border-bottom: 1px solid var(--border-color);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 24px;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 24px;
   position: sticky;
   top: 0;
   z-index: 50;
@@ -121,9 +123,10 @@ button {
 .navbar-search {
   display: flex;
   align-items: center;
-  max-width: 520px;
-  width: 100%;
-  margin: 0 24px;
+  max-width: 420px;
+  flex: 1 1 220px;
+  min-width: 160px;
+  margin: 0 12px;
 }
 
 .navbar-search-input {
@@ -161,7 +164,8 @@ button {
 .navbar-actions {
   display: flex;
   align-items: center;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 /* Auth Cards & Forms */
@@ -580,12 +584,22 @@ button {
 }
 
 /* Responsive adjustments */
-@media (max-width: 640px) {
-  .navbar {
-    padding: 0 12px;
-  }
+@media (max-width: 1024px) {
   .navbar-search {
     display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .navbar {
+    padding: 8px 12px;
+  }
+  .navbar-actions {
+    gap: 8px;
+  }
+  .navbar-actions .btn-outline {
+    padding: 6px 10px;
+    font-size: 0.78rem;
   }
   .auth-card {
     padding: 24px 18px;

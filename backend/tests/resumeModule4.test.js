@@ -272,6 +272,9 @@ async function runModule4Suite() {
       languages: [
         { language: 'English', proficiency: 'Fluent' },
         { language: 'Hindi', proficiency: 'Native' }
+      ],
+      customSections: [
+        { heading: 'Publications', content: 'Co-authored Consensus Systems Whitepaper (IEEE 2024).' }
       ]
     };
 
@@ -591,6 +594,26 @@ async function runModule4Suite() {
     assert.ok(pdfContent.startsWith('%PDF-1.4'));
     assert.ok(pdfContent.includes('Senior Full Stack Engineer')); // Version 1 targetRole
     assert.ok(pdfContent.includes('Alex Johnson'));
+    // Verify all 10 ATS sections (including Achievements & Custom Sections) & section ordering
+    const expectedOrder = [
+      'PROFESSIONAL SUMMARY',
+      'TECHNICAL SKILLS',
+      'WORK EXPERIENCE & INTERNSHIPS',
+      'EDUCATION',
+      'KEY PROJECTS',
+      'CERTIFICATIONS',
+      'HONORS & ACHIEVEMENTS',
+      'LANGUAGES',
+      'PUBLICATIONS'
+    ];
+    let lastIndex = -1;
+    for (const secHeader of expectedOrder) {
+      const idx = pdfContent.indexOf(secHeader);
+      assert.ok(idx > lastIndex, `PDF section '${secHeader}' missing or out of order`);
+      lastIndex = idx;
+    }
+    assert.ok(pdfContent.includes('National Hackathon Winner'));
+    assert.ok(pdfContent.includes('Consensus Systems Whitepaper'));
 
     // Verify download history recorded
     const payment = await ResumePayment.findOne({ orderId: v1OrderId });
@@ -728,8 +751,145 @@ async function runModule4Suite() {
 
     assert.ok(v1Record, 'Version 1 payment record must exist');
     assert.ok(v2Record, 'Version 2 payment record must exist');
+    assert.strictEqual(v1Record.resumeTitle, 'Staff Systems Architect');
     assert.notStrictEqual(v1Record.orderId, v2Record.orderId);
     assert.notStrictEqual(v1Record.invoiceNumber, v2Record.invoiceNumber);
+  });
+
+  // -------------------------------------------------------------
+  // SECTION 8.5: Phase 2.1 Security Audit & Multi-Page PDF Checks
+  // -------------------------------------------------------------
+
+  await runTest('Security Audit: User B cannot fail/cancel User A\'s payment order (IDOR HTTP 403)', async () => {
+    const res = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/payment/fail`, {
+      orderId: v2OrderId,
+      status: 'CANCELLED'
+    }, authHeaders(userB._id));
+    assert.strictEqual(res.status, 403);
+  });
+
+  await runTest('Security Audit: Completed SUCCESS order cannot be overwritten to CANCELLED (HTTP 400)', async () => {
+    const res = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/payment/fail`, {
+      orderId: v2OrderId,
+      status: 'CANCELLED'
+    }, authHeaders(userA._id));
+    assert.strictEqual(res.status, 400);
+    assert.strictEqual(res.body.code, 'CANNOT_FAIL_PAID_ORDER');
+  });
+
+  await runTest('Security Audit: Cancelled payment order cannot be verified later & unlocks nothing (HTTP 400)', async () => {
+    // Update to Version 3 and create an order, then cancel it
+    const upRes = await callApp(app, 'PUT', `/api/resumes/${createdResumeId}`, {
+      summary: 'Version 3 summary for cancellation security test.'
+    }, authHeaders(userA._id));
+    assert.strictEqual(upRes.status, 200);
+    assert.strictEqual(upRes.body.resume.version, 3);
+
+    await ResumeOTP.deleteMany({ userId: userA._id, resumeId: createdResumeId });
+    clearTestDeliveryInbox();
+    await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/request`, { version: 3 }, authHeaders(userA._id));
+    const vRes = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/verify`, {
+      otp: getTestDeliveryInbox()[0].otp
+    }, authHeaders(userA._id));
+
+    const orderRes = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/payment/create-order`, {
+      verificationToken: vRes.body.verificationToken,
+      version: 3
+    }, authHeaders(userA._id));
+    const v3OrderId = orderRes.body.order.orderId;
+    const v3PaymentId = orderRes.body.order.testPayment.paymentId;
+    const v3Sig = orderRes.body.order.testPayment.signature;
+
+    // Cancel it
+    const cancelRes = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/payment/fail`, {
+      orderId: v3OrderId,
+      status: 'CANCELLED'
+    }, authHeaders(userA._id));
+    assert.strictEqual(cancelRes.status, 200);
+    assert.strictEqual(cancelRes.body.payment.status, 'CANCELLED');
+
+    // Attempt to verify cancelled order
+    const verifyRes = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/payment/verify`, {
+      orderId: v3OrderId,
+      paymentId: v3PaymentId,
+      signature: v3Sig
+    }, authHeaders(userA._id));
+    assert.strictEqual(verifyRes.status, 400);
+    assert.strictEqual(verifyRes.body.code, 'ORDER_CANCELLED');
+
+    // Verify Version 3 PDF remains locked (HTTP 402)
+    const dlRes = await callApp(app, 'GET', `/api/resumes/${createdResumeId}/download-pdf?version=3`, null, authHeaders(userA._id));
+    assert.strictEqual(dlRes.status, 402);
+  });
+
+  await runTest('Security Audit: Production mode disables isTestMode() and omits testPayment payload', async () => {
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    const { isTestMode } = require('../services/razorpayService');
+    assert.strictEqual(isTestMode(), false);
+
+    // Ensure create-order in production mode does not emit testPayment
+    await ResumeOTP.deleteMany({ userId: userA._id, resumeId: createdResumeId });
+    clearTestDeliveryInbox();
+    await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/request`, { version: 3 }, authHeaders(userA._id));
+    const vRes = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/otp/verify`, {
+      otp: getTestDeliveryInbox()[0].otp
+    }, authHeaders(userA._id));
+
+    const prodOrderRes = await callApp(app, 'POST', `/api/resumes/${createdResumeId}/payment/create-order`, {
+      verificationToken: vRes.body.verificationToken,
+      version: 3
+    }, authHeaders(userA._id));
+    assert.strictEqual(prodOrderRes.status, 201);
+    assert.strictEqual(prodOrderRes.body.order.testPayment, undefined);
+
+    process.env.NODE_ENV = prevEnv;
+  });
+
+  await runTest('Multi-Page PDF & Version History: Long resume generates multi-page PDF 1.4 and clean history', async () => {
+    const { generateATSResumePDF } = require('../services/resumePdfService');
+    const longExperiences = Array.from({ length: 12 }, (_, idx) => ({
+      company: `Enterprise Systems Corp #${idx + 1}`,
+      role: 'Principal Systems Architect',
+      startDate: 'Jan 2020',
+      endDate: 'Dec 2024',
+      location: 'Remote',
+      description: 'Designed and operated large-scale multi-region microservices architecture handling 50k RPS with zero downtime across global clusters.'
+    }));
+    const pdfBuf = generateATSResumePDF({
+      title: 'Long Multi-Page Resume',
+      targetRole: 'Principal Architect',
+      version: 1,
+      personalInfo: { fullName: 'Alex Johnson', email: 'alex@vylo.com' },
+      experience: longExperiences,
+      achievements: [{ title: 'Cloud Innovator Award', date: '2024', description: 'Top engineering excellence award.' }],
+      customSections: [{ heading: 'Open Source', content: 'Maintainer of distributed consensus libraries.' }]
+    });
+    const pdfStr = pdfBuf.toString('binary');
+    assert.ok(pdfStr.startsWith('%PDF-1.4'));
+    assert.ok(pdfStr.includes('Page 1 of 2') || pdfStr.includes('Page 2 of 2'), 'Must paginate onto multiple pages');
+    assert.ok(pdfStr.includes('HONORS & ACHIEVEMENTS'));
+    assert.ok(pdfStr.includes('OPEN SOURCE'));
+    assert.ok(pdfStr.endsWith('%%EOF\n'));
+
+    // Also verify version history has distinct [1, 2, 3] entries
+    const histRes = await callApp(app, 'GET', `/api/resumes/${createdResumeId}/history`, null, authHeaders(userA._id));
+    assert.strictEqual(histRes.status, 200);
+    assert.deepStrictEqual(histRes.body.history.map((h) => h.version), [1, 2, 3]);
+  });
+
+  await runTest('Input Validation & Default Promotion: Reject invalid email & promote remaining resume on delete', async () => {
+    const badRes = await callApp(app, 'POST', '/api/resumes', {
+      title: 'Invalid Email Resume',
+      personalInfo: { fullName: 'Test User', email: 'not-an-email' }
+    }, authHeaders(userA._id));
+    assert.strictEqual(badRes.status, 400);
+
+    // Delete default resume (createdResumeId) and confirm secondResumeId becomes default
+    const delRes = await callApp(app, 'DELETE', `/api/resumes/${createdResumeId}`, null, authHeaders(userA._id));
+    assert.strictEqual(delRes.status, 200);
+    const remaining = await Resume.findById(secondResumeId);
+    assert.strictEqual(remaining.isDefault, true);
   });
 
   // -------------------------------------------------------------

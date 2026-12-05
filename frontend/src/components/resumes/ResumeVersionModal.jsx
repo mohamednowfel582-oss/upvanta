@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { X, History, Clock, FileText, CheckCircle, AlertTriangle, ArrowRight, RotateCcw } from 'lucide-react';
+import { X, History, Clock, FileText, CheckCircle, AlertTriangle, ArrowRight, RotateCcw, Download } from 'lucide-react';
 import { resumeAPI } from '../../services/api';
 
-export const ResumeVersionModal = ({ resume, onRestoreVersion, onClose }) => {
+export const ResumeVersionModal = ({ resume, onRestoreVersion, onDownloadVersion, onClose }) => {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -135,7 +135,18 @@ export const ResumeVersionModal = ({ resume, onRestoreVersion, onClose }) => {
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      {paid && onDownloadVersion && (
+                        <button
+                          className="btn-outline"
+                          onClick={() => onDownloadVersion(entry.version)}
+                          style={{ fontSize: '0.78rem', padding: '6px 10px', display: 'flex', alignItems: 'center', gap: '4px', color: '#4ade80', borderColor: 'rgba(43, 166, 64, 0.4)' }}
+                          title="Download PDF for this paid version"
+                        >
+                          <Download size={13} />
+                          <span>PDF</span>
+                        </button>
+                      )}
                       <button
                         className="btn-outline"
                         onClick={() => handleRestore(entry)}
