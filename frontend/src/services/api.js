@@ -1,9 +1,19 @@
 /**
- * API Service for VYLO
- * Communicates with the backend server via fetch
+ * API Service for UPVANTA
+ * Supports both same-origin monolithic hosting ('/api') and split frontend/backend deployment via VITE_API_BASE_URL.
  */
 
-const API_BASE = '/api';
+const API_ORIGIN = (import.meta.env?.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+const API_BASE = `${API_ORIGIN}/api`;
+
+export const buildApiUrl = (endpoint) => `${API_BASE}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+export const resolveMediaUrl = (url) => {
+  if (!url || typeof url !== 'string') return url;
+  if (url.startsWith('/') && API_ORIGIN) {
+    return `${API_ORIGIN}${url}`;
+  }
+  return url;
+};
 
 const getAuthHeaders = () => {
   const token = localStorage.getItem('vylo_token');
@@ -450,7 +460,7 @@ export const subscriptionAPI = {
 
   downloadInvoicePDF: async (invoiceId) => {
     const token = localStorage.getItem('vylo_token');
-    const url = `/api/subscriptions/payments/invoice/${encodeURIComponent(invoiceId)}/download`;
+    const url = buildApiUrl(`/subscriptions/payments/invoice/${encodeURIComponent(invoiceId)}/download`);
     const res = await fetch(url, {
       headers: token ? { Authorization: `Bearer ${token}` } : {}
     });
@@ -527,7 +537,7 @@ export const resumeAPI = {
   // PDF Download (handles binary response and triggers download in browser)
   downloadPDF: async (id, version) => {
     const token = localStorage.getItem('vylo_token');
-    const url = `/api/resumes/${id}/download-pdf${version ? `?version=${version}` : ''}`;
+    const url = buildApiUrl(`/resumes/${id}/download-pdf${version ? `?version=${version}` : ''}`);
     const res = await fetch(url, {
       headers: token ? { Authorization: `Bearer ${token}` } : {}
     });
@@ -563,7 +573,7 @@ export const resumeAPI = {
   getPaymentHistory: () => request('/resumes/payments/history'),
   downloadInvoicePDF: async (paymentId, invoiceNumber) => {
     const token = localStorage.getItem('vylo_token');
-    const url = `/api/resumes/payments/${encodeURIComponent(paymentId)}/invoice`;
+    const url = buildApiUrl(`/resumes/payments/${encodeURIComponent(paymentId)}/invoice`);
     const res = await fetch(url, {
       headers: token ? { Authorization: `Bearer ${token}` } : {}
     });

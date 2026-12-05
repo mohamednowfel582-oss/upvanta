@@ -15,7 +15,7 @@ import {
   Clock,
   User as UserIcon
 } from 'lucide-react';
-import { publicSpaceAPI } from '../../services/api';
+import { publicSpaceAPI, resolveMediaUrl } from '../../services/api';
 import { PostComments } from './PostComments';
 import { EditPostModal } from './EditPostModal';
 import { SharePostModal } from './SharePostModal';
@@ -341,12 +341,12 @@ export const PostCard = ({
         <div className="ps-post-media-gallery">
           {post.mediaType === 'VIDEO' ? (
             <div className="ps-media-video">
-              <video src={post.mediaUrls[0]} controls preload="metadata" />
+              <video src={resolveMediaUrl(post.mediaUrls[0])} controls preload="metadata" />
             </div>
           ) : (
             <div className={`ps-media-grid-${Math.min(4, post.mediaUrls.length)}`}>
               {post.mediaUrls.slice(0, 4).map((url, idx) => (
-                <img key={idx} src={url} alt={`Post media asset ${idx + 1}`} loading="lazy" decoding="async" />
+                <img key={idx} src={resolveMediaUrl(url)} alt={`Post media asset ${idx + 1}`} loading="lazy" decoding="async" />
               ))}
             </div>
           )}

@@ -28,8 +28,37 @@ if (process.env.TRUST_PROXY !== undefined && process.env.TRUST_PROXY !== '') {
   app.set('trust proxy', false);
 }
 
-// Middlewares
-app.use(cors());
+// Security headers (minimal, zero external runtime dependencies)
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+
+// Environment-aware CORS configuration
+const allowedOrigins = String(process.env.CORS_ORIGIN || process.env.FRONTEND_URL || '')
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      // Allow same-origin browser assets, health checks, curl, and test runners with no Origin header
+      if (!origin) return callback(null, true);
+      const normalized = String(origin).trim().replace(/\/+$/, '');
+      if (allowedOrigins.includes(normalized)) {
+        return callback(null, true);
+      }
+      if (process.env.NODE_ENV !== 'production') {
+        return callback(null, true);
+      }
+      return callback(Object.assign(new Error('CORS origin not allowed.'), { status: 403 }));
+    },
+    credentials: true
+  })
+);
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 
@@ -43,7 +72,12 @@ app.use('/uploads', express.static(uploadsDir));
 
 // Health check
 app.get('/api/health', (req, res) => {
-  res.status(200).json({ status: 'ok', service: 'UPVANTA Backend API' });
+  res.status(200).json({
+    status: 'ok',
+    service: 'UPVANTA Backend API',
+    environment: process.env.NODE_ENV || 'development',
+    database: mongoose.connection.readyState === 1 ? 'mongodb' : 'fallback_store'
+  });
 });
 
 // Routes
@@ -64,14 +98,52 @@ if (fs.existsSync(frontendDist)) {
   });
 }
 
-// Error Handler
+// Error Handler (sanitized in production)
 app.use((err, req, res, next) => {
-  console.error(err.stack);
-  res.status(err.status || 500).json({
+  const status = err.status || 500;
+  const isProd = process.env.NODE_ENV === 'production';
+  if (!isProd) {
+    console.error(err.stack);
+  } else {
+    console.error(`[UPVANTA ERROR] ${req.method} ${req.path} -> ${status}: ${err.message}`);
+  }
+  res.status(status).json({
     success: false,
-    message: err.message || 'Internal Server Error'
+    message: isProd && status >= 500 ? 'Internal Server Error' : (err.message || 'Internal Server Error')
   });
 });
+
+function validateProductionEnvironment() {
+  if (process.env.NODE_ENV !== 'production') return;
+
+  const missingOrPlaceholder = [];
+  const mongoUri = process.env.MONGODB_URI || '';
+  if (!mongoUri || mongoUri.includes('<username>') || mongoUri.includes('<password>')) {
+    missingOrPlaceholder.push('MONGODB_URI');
+  }
+
+  const jwtSecret = process.env.JWT_SECRET || '';
+  if (!jwtSecret || jwtSecret.length < 16 || jwtSecret.includes('your_jwt_secret')) {
+    missingOrPlaceholder.push('JWT_SECRET (>= 16 chars)');
+  }
+
+  const rzpSecret = process.env.RAZORPAY_KEY_SECRET || '';
+  if (!rzpSecret || rzpSecret.includes('your_razorpay_key_secret')) {
+    missingOrPlaceholder.push('RAZORPAY_KEY_SECRET');
+  }
+
+  if (missingOrPlaceholder.length > 0) {
+    console.error(`[UPVANTA STARTUP FATAL] Missing or placeholder production environment variables: ${missingOrPlaceholder.join(', ')}`);
+    process.exit(1);
+  }
+
+  if (!process.env.EMAIL_WEBHOOK_URL) {
+    console.warn('[UPVANTA STARTUP ADVISORY] EMAIL_WEBHOOK_URL is not configured; OTP and invoice email delivery hooks are inactive.');
+  }
+  if (!process.env.CORS_ORIGIN && !process.env.FRONTEND_URL) {
+    console.warn('[UPVANTA STARTUP ADVISORY] CORS_ORIGIN/FRONTEND_URL is unset; only same-origin frontend deployments will pass browser CORS checks.');
+  }
+}
 
 // MongoDB Connection & Graceful Startup
 const PORT = process.env.PORT || 5000;
@@ -82,56 +154,59 @@ async function startServer() {
     return;
   }
 
+  validateProductionEnvironment();
   await connectDB();
 
-  // Seed default test user if needed
-  try {
-    const User = require('./models/User');
-    const Friendship = require('./models/Friendship');
+  // Seed default test users strictly outside production
+  if (process.env.NODE_ENV !== 'production') {
+    try {
+      const User = require('./models/User');
+      const Friendship = require('./models/Friendship');
 
-    let alex = await User.findOne({ email: 'alex@vylo.com' });
-    if (!alex) {
-      alex = await User.create({
-        name: 'Alex Johnson',
-        email: 'alex@vylo.com',
-        mobile: '+1234567890',
-        password: 'Password123',
-        channelName: '@alexjohnson'
-      });
-      console.log('[VYLO] Seeded test user: alex@vylo.com (Password: Password123)');
-    }
-
-    let mohamed = await User.findOne({ email: 'mohamednowfel582@vylo.com' });
-    if (!mohamed) {
-      mohamed = await User.create({
-        name: 'Mohamed Nowfel',
-        email: 'mohamednowfel582@vylo.com',
-        mobile: '+1987654321',
-        password: 'Password123',
-        channelName: '@mohamednowfel'
-      });
-      console.log('[VYLO] Seeded test user: mohamednowfel582@vylo.com (Password: Password123)');
-    }
-
-    // Seed pending friend request from Alex to Mohamed if no relationship exists
-    if (alex && mohamed && Friendship.findOne) {
-      const existingRel = await Friendship.findOne({
-        $or: [
-          { requester: alex._id, recipient: mohamed._id },
-          { requester: mohamed._id, recipient: alex._id }
-        ]
-      });
-      if (!existingRel) {
-        await Friendship.create({
-          requester: alex._id,
-          recipient: mohamed._id,
-          status: 'PENDING'
+      let alex = await User.findOne({ email: 'alex@vylo.com' });
+      if (!alex) {
+        alex = await User.create({
+          name: 'Alex Johnson',
+          email: 'alex@vylo.com',
+          mobile: '+1234567890',
+          password: 'Password123',
+          channelName: '@alexjohnson'
         });
-        console.log('[VYLO] Seeded pending friend request: Alex -> Mohamed');
+        console.log('[VYLO] Seeded test user: alex@vylo.com (Password: Password123)');
       }
+
+      let mohamed = await User.findOne({ email: 'mohamednowfel582@vylo.com' });
+      if (!mohamed) {
+        mohamed = await User.create({
+          name: 'Mohamed Nowfel',
+          email: 'mohamednowfel582@vylo.com',
+          mobile: '+1987654321',
+          password: 'Password123',
+          channelName: '@mohamednowfel'
+        });
+        console.log('[VYLO] Seeded test user: mohamednowfel582@vylo.com (Password: Password123)');
+      }
+
+      // Seed pending friend request from Alex to Mohamed if no relationship exists
+      if (alex && mohamed && Friendship.findOne) {
+        const existingRel = await Friendship.findOne({
+          $or: [
+            { requester: alex._id, recipient: mohamed._id },
+            { requester: mohamed._id, recipient: alex._id }
+          ]
+        });
+        if (!existingRel) {
+          await Friendship.create({
+            requester: alex._id,
+            recipient: mohamed._id,
+            status: 'PENDING'
+          });
+          console.log('[VYLO] Seeded pending friend request: Alex -> Mohamed');
+        }
+      }
+    } catch (seedErr) {
+      console.error('Error seeding test user:', seedErr.message);
     }
-  } catch (seedErr) {
-    console.error('Error seeding test user:', seedErr.message);
   }
 
   app.listen(PORT, () => {
