@@ -1,6 +1,7 @@
 import React from 'react';
 import { Router, Routes, Route } from './Router';
 import { AuthProvider } from './context/AuthContext';
+import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { Navbar } from './components/Navbar';
 import { Home } from './pages/Home';
 import { Login } from './pages/Login';
@@ -12,31 +13,51 @@ import { PublicSpace } from './pages/PublicSpace';
 import { Subscriptions } from './pages/Subscriptions';
 import { ResumeBuilder } from './pages/ResumeBuilder';
 
+function GlobalLanguageBanner() {
+  const { languageNotice, languageError, clearLanguageError } = useLanguage();
+  if (!languageNotice && !languageError) return null;
+
+  return (
+    <div className="vylo-lang-toast-wrap" role="status" aria-live="polite">
+      {languageError ? (
+        <div className="vylo-lang-toast error" onClick={clearLanguageError}>
+          {languageError}
+        </div>
+      ) : (
+        <div className="vylo-lang-toast success">{languageNotice}</div>
+      )}
+    </div>
+  );
+}
+
 export function App() {
   return (
     <Router>
       <AuthProvider>
-        <div className="app-container">
-          <Navbar />
-          <main className="main-content">
-            <Routes>
-              <Route path="/" element={<Home />} />
-              <Route path="/public-space" element={<PublicSpace />} />
-              <Route path="/public-space/hashtag/:tag" element={<PublicSpace />} />
-              <Route path="/public-space/profile/:userId" element={<PublicSpace />} />
-              <Route path="/subscriptions" element={<Subscriptions />} />
-              <Route path="/resumes" element={<ResumeBuilder />} />
-              <Route path="/resumes/new" element={<ResumeBuilder />} />
-              <Route path="/resumes/:id" element={<ResumeBuilder />} />
-              <Route path="/login" element={<Login />} />
-              <Route path="/register" element={<Register />} />
-              <Route path="/forgot-password" element={<ForgotPassword />} />
-              <Route path="/change-password" element={<ChangePassword />} />
-              <Route path="/account" element={<AccountSecurity />} />
-              <Route path="*" element={<Home />} />
-            </Routes>
-          </main>
-        </div>
+        <LanguageProvider>
+          <div className="app-container">
+            <Navbar />
+            <GlobalLanguageBanner />
+            <main className="main-content">
+              <Routes>
+                <Route path="/" element={<Home />} />
+                <Route path="/public-space" element={<PublicSpace />} />
+                <Route path="/public-space/hashtag/:tag" element={<PublicSpace />} />
+                <Route path="/public-space/profile/:userId" element={<PublicSpace />} />
+                <Route path="/subscriptions" element={<Subscriptions />} />
+                <Route path="/resumes" element={<ResumeBuilder />} />
+                <Route path="/resumes/new" element={<ResumeBuilder />} />
+                <Route path="/resumes/:id" element={<ResumeBuilder />} />
+                <Route path="/login" element={<Login />} />
+                <Route path="/register" element={<Register />} />
+                <Route path="/forgot-password" element={<ForgotPassword />} />
+                <Route path="/change-password" element={<ChangePassword />} />
+                <Route path="/account" element={<AccountSecurity />} />
+                <Route path="*" element={<Home />} />
+              </Routes>
+            </main>
+          </div>
+        </LanguageProvider>
       </AuthProvider>
     </Router>
   );

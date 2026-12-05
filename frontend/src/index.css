@@ -610,3 +610,303 @@ button {
     font-size: 1.3rem;
   }
 }
+
+/* ==========================================================================
+   Module 5: Language Selector, Mobile Nav, French OTP Modal & Language History
+   ========================================================================== */
+
+.vylo-lang-toast-wrap {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 1200;
+  max-width: calc(100vw - 32px);
+}
+
+.vylo-lang-toast {
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+}
+
+.vylo-lang-toast.success {
+  background: #14281d;
+  border: 1px solid #2ba640;
+  color: #4ade80;
+}
+
+.vylo-lang-toast.error {
+  background: #2b1414;
+  border: 1px solid var(--error-red);
+  color: #fca5a5;
+  cursor: pointer;
+}
+
+/* Dropdown Language Selector */
+.lang-dropdown-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.lang-trigger-btn {
+  padding: 7px 11px !important;
+  font-size: 0.84rem !important;
+  gap: 6px !important;
+  background: var(--bg-surface) !important;
+}
+
+.lang-trigger-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #93c5fd;
+  background: rgba(62, 166, 255, 0.14);
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+
+.lang-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 225px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lang-dropdown-item {
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-primary);
+  text-align: left;
+  transition: background-color 0.15s ease;
+}
+
+.lang-dropdown-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.lang-dropdown-item.active {
+  background: rgba(255, 0, 51, 0.12);
+}
+
+.lang-item-names {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.lang-item-names strong {
+  font-size: 0.86rem;
+  color: #ffffff;
+}
+
+.lang-item-names small {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.lang-code-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: rgba(255, 0, 51, 0.14);
+  color: #ff6b81;
+  border: 1px solid rgba(255, 0, 51, 0.25);
+}
+
+.lang-code-pill.sm {
+  min-width: 26px;
+  height: 20px;
+  font-size: 0.68rem;
+}
+
+.lang-otp-mini,
+.lang-otp-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+/* Settings Card Grid Language Selector */
+.lang-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.lang-option-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-primary);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.lang-option-card:hover {
+  border-color: #666;
+  background: var(--bg-elevated);
+}
+
+.lang-option-card.active {
+  border-color: var(--brand-red);
+  background: rgba(255, 0, 51, 0.08);
+}
+
+/* French OTP Modal */
+.vylo-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 1100;
+}
+
+.vylo-modal-card {
+  width: 100%;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
+}
+
+.vylo-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.vylo-modal-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: var(--brand-red-light);
+  color: var(--brand-red);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.vylo-modal-close {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  padding: 4px;
+  border-radius: 6px;
+}
+
+.vylo-modal-close:hover {
+  color: #ffffff;
+}
+
+.vylo-modal-body {
+  padding: 20px;
+}
+
+.vylo-security-box {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+}
+
+.vylo-otp-single-input {
+  width: 100%;
+  padding: 12px;
+  font-size: 1.4rem;
+  letter-spacing: 8px;
+  text-align: center;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  color: #ffffff;
+  font-family: monospace;
+  outline: none;
+}
+
+.vylo-otp-single-input:focus {
+  border-color: var(--brand-red);
+}
+
+/* Mobile Nav Controls */
+.nav-mobile-toggle {
+  display: none !important;
+  padding: 7px 10px !important;
+}
+
+.nav-mobile-drawer {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .nav-desktop-link,
+  .nav-desktop-auth {
+    display: none !important;
+  }
+  .nav-mobile-toggle {
+    display: inline-flex !important;
+  }
+  .lang-variant-navbar .lang-trigger-label {
+    display: none;
+  }
+  .nav-mobile-drawer {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 0 6px;
+    border-top: 1px solid var(--border-color);
+    margin-top: 6px;
+  }
+  .nav-mobile-lang-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 2px;
+  }
+  .nav-mobile-lang-row .lang-dropdown-menu {
+    right: 0;
+  }
+}

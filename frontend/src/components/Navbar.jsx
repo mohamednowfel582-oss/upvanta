@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Play,
   Search,
@@ -9,14 +9,20 @@ import {
   KeyRound,
   Radio,
   Crown,
-  FileText
+  FileText,
+  Menu,
+  X
 } from 'lucide-react';
 import { Link, useNavigate } from '../Router';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
+import { LanguageSelector } from './LanguageSelector';
 
 export const Navbar = () => {
   const { user, isAuthenticated, logout, mustChangePassword } = useAuth();
+  const { t } = useLanguage();
   const navigate = useNavigate();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
     <header className="navbar">
@@ -34,67 +40,68 @@ export const Navbar = () => {
       <div className="navbar-search">
         <input
           type="text"
-          placeholder="Search videos, creators, and streams..."
+          placeholder={t('nav.searchPlaceholder')}
           className="navbar-search-input"
         />
-        <button className="navbar-search-btn" aria-label="Search">
+        <button className="navbar-search-btn" aria-label={t('nav.searchAria')}>
           <Search size={18} />
         </button>
       </div>
 
-      {/* Actions */}
+      {/* Desktop Actions + Global Language Selector */}
       <div className="navbar-actions">
-        {/* Public Space Link */}
         <Link
           to="/public-space"
-          className="btn-outline"
+          className="btn-outline nav-desktop-link"
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: '6px',
             borderColor: 'rgba(255, 0, 51, 0.4)'
           }}
-          title="VYLO Public Space"
+          title={t('nav.publicSpace')}
         >
           <Radio size={16} color="var(--brand-red)" />
-          <span>Public Space</span>
+          <span>{t('nav.publicSpace')}</span>
         </Link>
 
-        {/* Subscriptions Link */}
         <Link
           to="/subscriptions"
-          className="btn-outline"
+          className="btn-outline nav-desktop-link"
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: '6px',
             borderColor: 'rgba(251, 191, 36, 0.4)'
           }}
-          title="VYLO Subscriptions & Applications"
+          title={t('nav.subscriptions')}
         >
           <Crown size={16} color="#fbbf24" />
-          <span>Subscriptions</span>
+          <span>{t('nav.subscriptions')}</span>
         </Link>
 
-        {/* Resume Builder Link */}
         <Link
           to="/resumes"
-          className="btn-outline"
+          className="btn-outline nav-desktop-link"
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: '6px',
             borderColor: 'rgba(99, 102, 241, 0.4)'
           }}
-          title="VYLO Premium Resume Builder"
+          title={t('nav.resumeBuilder')}
         >
           <FileText size={16} color="#818cf8" />
-          <span>Resume Builder</span>
+          <span>{t('nav.resumeBuilder')}</span>
         </Link>
+
+        {/* Language Selector visible in Navbar across desktop/tablet/mobile */}
+        <LanguageSelector variant="navbar" />
 
         {mustChangePassword && (
           <Link
             to="/change-password"
+            className="nav-desktop-link"
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -109,28 +116,28 @@ export const Navbar = () => {
             }}
           >
             <AlertTriangle size={15} color="#ef4444" />
-            <span>Password Change Required</span>
+            <span>{t('nav.passwordChangeRequired')}</span>
           </Link>
         )}
 
         {isAuthenticated ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', maxWidth: '100%' }}>
+          <div className="nav-desktop-auth" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', maxWidth: '100%' }}>
             <Link
               to="/account"
               className="btn-outline"
-              title="Security & Account Audit"
+              title={t('nav.security')}
             >
               <ShieldCheck size={16} color="#4ade80" />
-              <span>Security</span>
+              <span>{t('nav.security')}</span>
             </Link>
 
             <Link
               to="/change-password"
               className="btn-outline"
-              title="Change Password"
+              title={t('nav.password')}
             >
               <KeyRound size={16} />
-              <span>Password</span>
+              <span>{t('nav.password')}</span>
             </Link>
 
             <div
@@ -159,7 +166,7 @@ export const Navbar = () => {
               >
                 {user?.name ? user.name[0].toUpperCase() : 'U'}
               </div>
-              <span style={{ fontWeight: 500 }}>{user?.name || 'Creator'}</span>
+              <span style={{ fontWeight: 500 }}>{user?.name || t('nav.creator')}</span>
             </div>
 
             <button
@@ -169,25 +176,97 @@ export const Navbar = () => {
               }}
               className="btn-outline"
               style={{ padding: '8px' }}
-              title="Sign Out"
-              aria-label="Sign out"
+              title={t('nav.signOut')}
+              aria-label={t('nav.signOut')}
             >
               <LogOut size={16} />
             </button>
           </div>
         ) : (
-          <div style={{ display: 'flex', gap: '10px' }}>
+          <div className="nav-desktop-auth" style={{ display: 'flex', gap: '10px' }}>
             <Link
               to="/login"
               className="btn-primary"
               style={{ width: 'auto', padding: '8px 18px', fontSize: '0.9rem' }}
             >
               <UserIcon size={16} />
-              <span>Sign In</span>
+              <span>{t('nav.signIn')}</span>
             </Link>
           </div>
         )}
+
+        {/* Mobile Menu Trigger (< 640px) */}
+        <button
+          type="button"
+          className="btn-outline nav-mobile-toggle"
+          onClick={() => setMobileMenuOpen((o) => !o)}
+          aria-label={t('common.menu')}
+          aria-expanded={mobileMenuOpen}
+        >
+          {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
+        </button>
       </div>
+
+      {/* Mobile Navigation Drawer */}
+      {mobileMenuOpen && (
+        <nav className="nav-mobile-drawer" aria-label={t('common.menu')}>
+          <Link to="/public-space" className="btn-outline" onClick={() => setMobileMenuOpen(false)}>
+            <Radio size={15} color="var(--brand-red)" />
+            <span>{t('nav.publicSpace')}</span>
+          </Link>
+          <Link to="/subscriptions" className="btn-outline" onClick={() => setMobileMenuOpen(false)}>
+            <Crown size={15} color="#fbbf24" />
+            <span>{t('nav.subscriptions')}</span>
+          </Link>
+          <Link to="/resumes" className="btn-outline" onClick={() => setMobileMenuOpen(false)}>
+            <FileText size={15} color="#818cf8" />
+            <span>{t('nav.resumeBuilder')}</span>
+          </Link>
+
+          <div className="nav-mobile-lang-row">
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+              {t('nav.language')}:
+            </span>
+            <LanguageSelector variant="mobile" />
+          </div>
+
+          {isAuthenticated ? (
+            <>
+              <Link to="/account" className="btn-outline" onClick={() => setMobileMenuOpen(false)}>
+                <ShieldCheck size={15} color="#4ade80" />
+                <span>{t('nav.security')}</span>
+              </Link>
+              <Link to="/change-password" className="btn-outline" onClick={() => setMobileMenuOpen(false)}>
+                <KeyRound size={15} />
+                <span>{t('nav.password')}</span>
+              </Link>
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  logout();
+                  navigate('/login');
+                }}
+                style={{ color: '#f87171', borderColor: 'rgba(239, 68, 68, 0.35)' }}
+              >
+                <LogOut size={15} />
+                <span>{t('nav.signOut')}</span>
+              </button>
+            </>
+          ) : (
+            <Link
+              to="/login"
+              className="btn-primary"
+              style={{ padding: '10px 14px', fontSize: '0.9rem' }}
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              <UserIcon size={15} />
+              <span>{t('nav.signIn')}</span>
+            </Link>
+          )}
+        </nav>
+      )}
     </header>
   );
 };

@@ -13,6 +13,7 @@ import {
   UserCheck
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import { subscriptionAPI } from '../services/api';
 import { SubscriptionDashboard } from '../components/subscriptions/SubscriptionDashboard';
 import { SubscriptionPlans } from '../components/subscriptions/SubscriptionPlans';
@@ -27,6 +28,7 @@ import './Subscriptions.css';
 
 export const Subscriptions = () => {
   const { user, isAuthenticated } = useAuth();
+  const { t } = useLanguage();
 
   // Navigation tab: 'dashboard' | 'plans' | 'apply' | 'history'
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -134,17 +136,16 @@ export const Subscriptions = () => {
       <div className="page-wrapper subscriptions-page-wrap">
         <div className="auth-required-banner">
           <Crown size={36} color="var(--brand-red)" />
-          <h2>VYLO Creator Subscriptions</h2>
+          <h2>{t('subscriptions.authTitle')}</h2>
           <p>
-            Sign in to your VYLO account to manage monthly application quotas, submit creator grant proposals,
-            and view upgrade plans.
+            {t('subscriptions.authDesc')}
           </p>
           <div style={{ marginTop: '16px', display: 'flex', gap: '12px' }}>
             <Link to="/login" className="btn-primary">
-              Sign In to Continue
+              {t('common.signInToContinue')}
             </Link>
             <Link to="/register" className="btn-outline">
-              Create Free Account
+              {t('common.createFreeAccount')}
             </Link>
           </div>
         </div>
@@ -170,9 +171,9 @@ export const Subscriptions = () => {
         <div>
           <div className="sub-header-pill">
             <Crown size={14} color="var(--brand-red)" />
-            <span>CREATOR MEMBERSHIPS & QUOTAS</span>
+            <span>{t('subscriptions.pillLabel')}</span>
           </div>
-          <h1 className="sub-main-title">Subscription & Applications Hub</h1>
+          <h1 className="sub-main-title">{t('subscriptions.pageTitle')}</h1>
         </div>
 
         <div className="sub-top-actions">
@@ -185,10 +186,10 @@ export const Subscriptions = () => {
             onClick={() => loadData(true)}
             disabled={refreshing}
             className="btn-outline btn-sm"
-            title="Refresh subscription data"
+            title={t('common.refresh')}
           >
             <RefreshCw size={14} className={refreshing ? 'spinning' : ''} />
-            <span>Refresh</span>
+            <span>{t('common.refresh')}</span>
           </button>
         </div>
       </div>
@@ -219,7 +220,7 @@ export const Subscriptions = () => {
           className={`sub-tab-btn ${activeTab === 'dashboard' ? 'active' : ''}`}
         >
           <LayoutDashboard size={16} />
-          <span>Overview</span>
+          <span>{t('subscriptions.tabOverview')}</span>
         </button>
 
         <button
@@ -227,8 +228,8 @@ export const Subscriptions = () => {
           className={`sub-tab-btn ${activeTab === 'plans' ? 'active' : ''}`}
         >
           <Layers size={16} />
-          <span>Plans & Upgrade</span>
-          {currentPlan !== 'GOLD' && <span className="tab-pill-badge">UPGRADE</span>}
+          <span>{t('subscriptions.tabPlans')}</span>
+          {currentPlan !== 'GOLD' && <span className="tab-pill-badge">{t('subscriptions.upgradeBadge')}</span>}
         </button>
 
         <button
@@ -236,7 +237,7 @@ export const Subscriptions = () => {
           className={`sub-tab-btn ${activeTab === 'apply' ? 'active' : ''}`}
         >
           <Send size={16} />
-          <span>My Applications</span>
+          <span>{t('subscriptions.tabApplications')}</span>
           {applications.length > 0 && (
             <span className="tab-count-badge">{applications.length}</span>
           )}
@@ -247,7 +248,7 @@ export const Subscriptions = () => {
           className={`sub-tab-btn ${activeTab === 'history' ? 'active' : ''}`}
         >
           <History size={16} />
-          <span>Billing & Invoices</span>
+          <span>{t('subscriptions.tabHistory')}</span>
           {history.length > 0 && (
             <span className="tab-count-badge">{history.length}</span>
           )}
@@ -258,7 +259,7 @@ export const Subscriptions = () => {
       {loading ? (
         <div className="sub-main-loading">
           <RefreshCw size={32} className="spinning" color="var(--brand-red)" />
-          <p>Loading your subscription and quota state...</p>
+          <p>{t('subscriptions.loadingState')}</p>
         </div>
       ) : (
         <div className="sub-panel-content">

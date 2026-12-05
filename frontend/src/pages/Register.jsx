@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { Mail, Smartphone, Lock, User, Eye, EyeOff, ArrowRight, Loader2, Play } from 'lucide-react';
 import { Link, useNavigate } from '../Router';
+import { useLanguage } from '../context/LanguageContext';
 import { authAPI } from '../services/api';
 import { Alert } from '../components/Alert';
 
 export const Register = () => {
+  const { t } = useLanguage();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [mobile, setMobile] = useState('');
@@ -23,12 +25,12 @@ export const Register = () => {
     setSuccess('');
 
     if (!name.trim() || !email.trim() || !password) {
-      setError('Please fill in all required fields (Name, Email, Password).');
+      setError(t('auth.errFillAllRequired'));
       return;
     }
 
     if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
+      setError(t('auth.errPasswordMin'));
       return;
     }
 
@@ -72,9 +74,9 @@ export const Register = () => {
           >
             <Play size={24} fill="#ffffff" color="#ffffff" />
           </div>
-          <h1 className="auth-title">Create VYLO Account</h1>
+          <h1 className="auth-title">{t('auth.registerTitle')}</h1>
           <p className="auth-subtitle">
-            Join the YouTube-style video-sharing and streaming platform.
+            {t('auth.registerSubtitle')}
           </p>
         </div>
 
@@ -84,12 +86,12 @@ export const Register = () => {
         <form onSubmit={handleSubmit}>
           {/* Full Name */}
           <div className="form-group">
-            <label className="form-label">Full Name / Channel Name *</label>
+            <label className="form-label">{t('auth.fullNameLabel')}</label>
             <div className="input-container">
               <User className="input-icon" size={18} />
               <input
                 type="text"
-                placeholder="e.g. Alex Johnson"
+                placeholder={t('auth.fullNamePlaceholder')}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="form-input"
@@ -101,12 +103,12 @@ export const Register = () => {
 
           {/* Email */}
           <div className="form-group">
-            <label className="form-label">Email Address *</label>
+            <label className="form-label">{t('auth.emailLabel')}</label>
             <div className="input-container">
               <Mail className="input-icon" size={18} />
               <input
                 type="email"
-                placeholder="you@vylo.com"
+                placeholder={t('auth.emailPlaceholder')}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="form-input"
@@ -118,12 +120,12 @@ export const Register = () => {
 
           {/* Mobile (Optional) */}
           <div className="form-group">
-            <label className="form-label">Mobile Number (for SMS Recovery)</label>
+            <label className="form-label">{t('auth.mobileLabel')}</label>
             <div className="input-container">
               <Smartphone className="input-icon" size={18} />
               <input
                 type="tel"
-                placeholder="+1234567890 (International format)"
+                placeholder={t('auth.mobilePlaceholder')}
                 value={mobile}
                 onChange={(e) => setMobile(e.target.value)}
                 className="form-input"
@@ -134,12 +136,12 @@ export const Register = () => {
 
           {/* Password */}
           <div className="form-group">
-            <label className="form-label">Password *</label>
+            <label className="form-label">{t('auth.passwordLabel')} *</label>
             <div className="input-container">
               <Lock className="input-icon" size={18} />
               <input
                 type={showPassword ? 'text' : 'password'}
-                placeholder="Minimum 6 characters"
+                placeholder={t('auth.passwordMinPlaceholder')}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="form-input"
@@ -150,7 +152,7 @@ export const Register = () => {
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 className="password-toggle-btn"
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
               >
                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
@@ -166,11 +168,11 @@ export const Register = () => {
             {loading ? (
               <>
                 <Loader2 size={18} className="animate-spin" />
-                <span>Creating Account...</span>
+                <span>{t('auth.creatingAccount')}</span>
               </>
             ) : (
               <>
-                <span>Register</span>
+                <span>{t('auth.registerBtn')}</span>
                 <ArrowRight size={18} />
               </>
             )}
@@ -178,9 +180,9 @@ export const Register = () => {
         </form>
 
         <div style={{ marginTop: 24, textAlign: 'center', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-          Already have an account?{' '}
+          {t('auth.alreadyHaveAccount')}{' '}
           <Link to="/login" style={{ color: 'var(--brand-red)', fontWeight: 600 }}>
-            Sign In
+            {t('auth.signInBtn')}
           </Link>
         </div>
       </div>

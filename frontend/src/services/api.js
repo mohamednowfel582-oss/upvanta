@@ -464,3 +464,25 @@ export const resumeAPI = {
   // Payment Transaction History
   getPaymentHistory: () => request('/resumes/payments/history')
 };
+
+export const languageAPI = {
+  getSupportedLanguages: () => request('/languages/supported'),
+  getPreference: (browserLang) =>
+    request(`/languages/preference${browserLang ? `?browserLang=${encodeURIComponent(browserLang)}` : ''}`),
+  updatePreference: (language) =>
+    request('/languages/preference', {
+      method: 'PUT',
+      body: JSON.stringify({ language })
+    }),
+  requestFrenchOTP: () =>
+    request('/languages/french/otp/request', {
+      method: 'POST',
+      body: JSON.stringify({})
+    }),
+  verifyFrenchOTP: (otp) =>
+    request('/languages/french/otp/verify', {
+      method: 'POST',
+      body: JSON.stringify({ otp })
+    }),
+  getHistory: () => request('/languages/history')
+};

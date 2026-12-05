@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Hash, TrendingUp, UserPlus, Check, X, RefreshCw } from 'lucide-react';
 import { publicSpaceAPI } from '../../services/api';
+import { useLanguage } from '../../context/LanguageContext';
 
 export const TrendingWidget = ({
   onSelectHashtag,
@@ -8,6 +9,7 @@ export const TrendingWidget = ({
   onFriendActionSuccess,
   showToast
 }) => {
+  const { t } = useLanguage();
   const [trendingTags, setTrendingTags] = useState([]);
   const [pendingRequests, setPendingRequests] = useState([]);
   const [loadingTags, setLoadingTags] = useState(false);
@@ -88,13 +90,13 @@ export const TrendingWidget = ({
         >
           <div className="ps-widget-title" style={{ marginBottom: 0 }}>
             <TrendingUp size={16} color="var(--brand-red)" />
-            <span>Trending in Public</span>
+            <span>{t('publicSpace.trendingTitle')}</span>
           </div>
           <button
             onClick={loadTrending}
             className="ps-icon-btn"
-            title="Refresh trends"
-            aria-label="Refresh trends"
+            title={t('common.refresh')}
+            aria-label={t('common.refresh')}
             style={{ padding: '4px' }}
           >
             <RefreshCw size={13} className={loadingTags ? 'spin' : ''} />
@@ -103,11 +105,11 @@ export const TrendingWidget = ({
 
         {loadingTags ? (
           <div style={{ color: 'var(--text-muted)', fontSize: '0.82rem', padding: '12px 0' }}>
-            Loading trends...
+            {t('common.loading')}
           </div>
         ) : trendingTags.length === 0 ? (
           <div style={{ color: 'var(--text-muted)', fontSize: '0.82rem', padding: '8px 0' }}>
-            No trending tags right now. Be the first to use a #hashtag!
+            {t('publicSpace.noTrends')}
           </div>
         ) : (
           <div className="ps-trending-list">

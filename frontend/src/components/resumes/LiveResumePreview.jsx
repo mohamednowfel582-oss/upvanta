@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Download, Printer, ShieldCheck, Sparkles, AlertCircle, CheckCircle } from 'lucide-react';
 import { resumeAPI } from '../../services/api';
+import { useLanguage } from '../../context/LanguageContext';
 
 export const LiveResumePreview = ({
   resumeData,
@@ -10,6 +11,7 @@ export const LiveResumePreview = ({
   onTriggerUnlock,
   onNotify
 }) => {
+  const { t } = useLanguage();
   const [downloading, setDownloading] = useState(false);
   const [downloadMsg, setDownloadMsg] = useState(null);
 
@@ -66,7 +68,7 @@ export const LiveResumePreview = ({
       <div className="resume-preview-toolbar no-print">
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#f1f1f1' }}>
-            Live ATS Preview
+            {t('resumes.livePreviewTitle')}
           </span>
           <span style={{ fontSize: '0.75rem', background: 'var(--bg-elevated)', color: 'var(--text-secondary)', padding: '2px 8px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
             v{currentVersion}
@@ -74,11 +76,11 @@ export const LiveResumePreview = ({
           {isPaid ? (
             <span style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.75rem', background: 'rgba(43, 166, 64, 0.15)', color: '#4ade80', padding: '2px 8px', borderRadius: '12px' }}>
               <CheckCircle size={12} />
-              <span>Unlocked</span>
+              <span>{t('resumes.unlockedBadge')}</span>
             </span>
           ) : (
             <span style={{ fontSize: '0.75rem', background: 'rgba(255, 0, 51, 0.15)', color: '#ff6685', padding: '2px 8px', borderRadius: '12px' }}>
-              ₹50 to Unlock PDF
+              {t('resumes.payToUnlockBadge')}
             </span>
           )}
         </div>
@@ -89,10 +91,10 @@ export const LiveResumePreview = ({
             className="btn-outline"
             onClick={handlePrint}
             style={{ padding: '6px 12px', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '5px' }}
-            title="Print or save as PDF via system dialog"
+            title={t('resumes.printBtn')}
           >
             <Printer size={14} />
-            <span>Print</span>
+            <span>{t('resumes.printBtn')}</span>
           </button>
 
           <button
@@ -112,10 +114,10 @@ export const LiveResumePreview = ({
             <Download size={14} />
             <span>
               {downloading
-                ? 'Downloading...'
+                ? t('resumes.downloadingPdf')
                 : isPaid
-                ? 'Download ATS PDF'
-                : 'Unlock PDF (₹50)'}
+                ? t('resumes.downloadAtsPdfBtn')
+                : t('resumes.unlockPdfPriceBtn')}
             </span>
           </button>
         </div>

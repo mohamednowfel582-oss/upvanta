@@ -2,10 +2,12 @@ import React, { useState } from 'react';
 import { Lock, Eye, EyeOff, ShieldCheck, ArrowRight, Loader2, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useNavigate } from '../Router';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import { authAPI } from '../services/api';
 import { Alert } from '../components/Alert';
 
 export const ChangePassword = () => {
+  const { t } = useLanguage();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -82,9 +84,9 @@ export const ChangePassword = () => {
     if (/\d/.test(pass)) score++;
     if (/[^A-Za-z0-9]/.test(pass)) score++;
 
-    if (score <= 2) return { score: 1, text: 'Weak', color: '#ef4444' };
-    if (score <= 4) return { score: 2, text: 'Moderate', color: '#f59e0b' };
-    return { score: 3, text: 'Strong', color: '#2ba640' };
+    if (score <= 2) return { score: 1, text: t('auth.strengthWeak'), color: '#ef4444' };
+    if (score <= 4) return { score: 2, text: t('auth.strengthModerate'), color: '#f59e0b' };
+    return { score: 3, text: t('auth.strengthStrong'), color: '#2ba640' };
   };
 
   const strength = getPasswordStrength(newPassword);
@@ -108,11 +110,11 @@ export const ChangePassword = () => {
           >
             <ShieldCheck size={28} />
           </div>
-          <h1 className="auth-title">Secure Change Password</h1>
+          <h1 className="auth-title">{t('auth.changePasswordTitle')}</h1>
           <p className="auth-subtitle">
             {mustChangePassword
-              ? 'A password change is required following your temporary password reset.'
-              : 'Update your account credentials to keep your VYLO channel safe.'}
+              ? t('auth.changePasswordRequiredSub')
+              : t('auth.changePasswordOptionalSub')}
           </p>
         </div>
 
@@ -146,13 +148,13 @@ export const ChangePassword = () => {
           {/* Current / Temporary Password */}
           <div className="form-group">
             <label className="form-label">
-              {mustChangePassword ? 'Temporary Password Received' : 'Current Password'}
+              {t('auth.currentPasswordLabel')}
             </label>
             <div className="input-container">
               <Lock className="input-icon" size={18} />
               <input
                 type={showCurrent ? 'text' : 'password'}
-                placeholder="Enter current or temporary password"
+                placeholder={t('auth.currentPasswordLabel')}
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 className="form-input"
@@ -164,7 +166,7 @@ export const ChangePassword = () => {
                 type="button"
                 onClick={() => setShowCurrent(!showCurrent)}
                 className="password-toggle-btn"
-                aria-label={showCurrent ? 'Hide password' : 'Show password'}
+                aria-label={showCurrent ? t('auth.hidePassword') : t('auth.showPassword')}
               >
                 {showCurrent ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
@@ -173,12 +175,12 @@ export const ChangePassword = () => {
 
           {/* New Password */}
           <div className="form-group">
-            <label className="form-label">New Password</label>
+            <label className="form-label">{t('auth.newPasswordLabel')}</label>
             <div className="input-container">
               <Lock className="input-icon" size={18} />
               <input
                 type={showNew ? 'text' : 'password'}
-                placeholder="Minimum 6 characters"
+                placeholder={t('auth.passwordMinPlaceholder')}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 className="form-input"
@@ -190,7 +192,7 @@ export const ChangePassword = () => {
                 type="button"
                 onClick={() => setShowNew(!showNew)}
                 className="password-toggle-btn"
-                aria-label={showNew ? 'Hide password' : 'Show password'}
+                aria-label={showNew ? t('auth.hidePassword') : t('auth.showPassword')}
               >
                 {showNew ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
@@ -200,7 +202,7 @@ export const ChangePassword = () => {
             {newPassword && (
               <div style={{ marginTop: 8 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', marginBottom: 4 }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Password Strength:</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>{t('auth.passwordLabel')}:</span>
                   <span style={{ color: strength.color, fontWeight: 600 }}>{strength.text}</span>
                 </div>
                 <div style={{ height: 4, background: '#333', borderRadius: 2, overflow: 'hidden' }}>
@@ -219,12 +221,12 @@ export const ChangePassword = () => {
 
           {/* Confirm New Password */}
           <div className="form-group">
-            <label className="form-label">Confirm New Password</label>
+            <label className="form-label">{t('auth.confirmPasswordLabel')}</label>
             <div className="input-container">
               <Lock className="input-icon" size={18} />
               <input
                 type="password"
-                placeholder="Re-enter new password"
+                placeholder={t('auth.confirmPasswordLabel')}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 className="form-input"
@@ -244,11 +246,11 @@ export const ChangePassword = () => {
             {loading ? (
               <>
                 <Loader2 size={18} className="animate-spin" />
-                <span>Updating Password...</span>
+                <span>{t('auth.updatingPasswordBtn')}</span>
               </>
             ) : (
               <>
-                <span>Update Password</span>
+                <span>{t('auth.updatePasswordBtn')}</span>
                 <ArrowRight size={18} />
               </>
             )}

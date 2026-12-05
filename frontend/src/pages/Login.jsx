@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2, Play } from 'lucide-react';
 import { Link, useNavigate } from '../Router';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import { authAPI } from '../services/api';
 import { Alert } from '../components/Alert';
 
@@ -14,6 +15,7 @@ export const Login = () => {
   const [info, setInfo] = useState('');
 
   const { login } = useAuth();
+  const { t } = useLanguage();
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -22,12 +24,12 @@ export const Login = () => {
     setInfo('');
 
     if (!identifier.trim()) {
-      setError('Please enter your registered email or mobile number.');
+      setError(t('auth.errIdentifierRequired'));
       return;
     }
 
     if (!password) {
-      setError('Please enter your password.');
+      setError(t('auth.errPasswordRequired'));
       return;
     }
 
@@ -36,9 +38,8 @@ export const Login = () => {
     try {
       const result = await login(identifier.trim(), password);
 
-      // REQUIREMENT 11: When login returns mustChangePassword: true, redirect the user to /change-password
       if (result.mustChangePassword) {
-        setInfo('Temporary password verified. Mandatory password change is required.');
+        setInfo(result.message);
         setTimeout(() => {
           navigate('/change-password');
         }, 600);
@@ -46,7 +47,7 @@ export const Login = () => {
         navigate('/');
       }
     } catch (err) {
-      setError(err.message || 'Login failed. Please check your credentials.');
+      setError(err.message || t('common.somethingWentWrong'));
     } finally {
       setLoading(false);
     }
@@ -86,9 +87,9 @@ export const Login = () => {
           >
             <Play size={24} fill="#ffffff" color="#ffffff" />
           </div>
-          <h1 className="auth-title">Sign In to VYLO</h1>
+          <h1 className="auth-title">{t('auth.signInTitle')}</h1>
           <p className="auth-subtitle">
-            Enter your registered email address or mobile number to continue.
+            {t('auth.signInSubtitle')}
           </p>
         </div>
 
@@ -98,12 +99,12 @@ export const Login = () => {
         <form onSubmit={handleSubmit}>
           {/* Identifier Field */}
           <div className="form-group">
-            <label className="form-label">Email or Mobile Number</label>
+            <label className="form-label">{t('auth.identifierLabel')}</label>
             <div className="input-container">
               <Mail className="input-icon" size={18} />
               <input
                 type="text"
-                placeholder="you@vylo.com or +1234567890"
+                placeholder={t('auth.identifierPlaceholder')}
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 className="form-input"
@@ -117,8 +118,7 @@ export const Login = () => {
           {/* Password Field */}
           <div className="form-group">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <label className="form-label" style={{ margin: 0 }}>Password</label>
-              {/* REQUIREMENT 1: Add Forgot Password link to existing login page */}
+              <label className="form-label" style={{ margin: 0 }}>{t('auth.passwordLabel')}</label>
               <Link
                 to="/forgot-password"
                 style={{
@@ -127,14 +127,14 @@ export const Login = () => {
                   fontWeight: 500
                 }}
               >
-                Forgot Password?
+                {t('auth.forgotPassword')}
               </Link>
             </div>
             <div className="input-container">
               <Lock className="input-icon" size={18} />
               <input
                 type={showPassword ? 'text' : 'password'}
-                placeholder="Enter your password"
+                placeholder={t('auth.passwordPlaceholder')}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="form-input"
@@ -146,7 +146,7 @@ export const Login = () => {
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 className="password-toggle-btn"
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
               >
                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
@@ -162,11 +162,11 @@ export const Login = () => {
             {loading ? (
               <>
                 <Loader2 size={18} className="animate-spin" />
-                <span>Signing in...</span>
+                <span>{t('auth.signingIn')}</span>
               </>
             ) : (
               <>
-                <span>Sign In</span>
+                <span>{t('auth.signInBtn')}</span>
                 <ArrowRight size={18} />
               </>
             )}
@@ -174,9 +174,9 @@ export const Login = () => {
         </form>
 
         <div style={{ marginTop: 24, textAlign: 'center', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-          Don't have an account?{' '}
+          {t('auth.noAccount')}{' '}
           <Link to="/register" style={{ color: 'var(--brand-red)', fontWeight: 600 }}>
-            Create Account
+            {t('auth.createAccount')}
           </Link>
         </div>
 

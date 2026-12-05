@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Mail, Smartphone, ArrowLeft, ArrowRight, ShieldCheck, Loader2, RefreshCw, KeyRound, CheckCircle2 } from 'lucide-react';
 import { Link, useNavigate } from '../Router';
+import { useLanguage } from '../context/LanguageContext';
 import { authAPI } from '../services/api';
 import { Alert } from '../components/Alert';
 import { OTPInput } from '../components/OTPInput';
@@ -8,6 +9,7 @@ import { CountdownTimer } from '../components/CountdownTimer';
 import { DevInboxBanner } from '../components/DevInboxBanner';
 
 export const ForgotPassword = () => {
+  const { t } = useLanguage();
   // Steps: 'REQUEST' | 'VERIFY' | 'SUCCESS'
   const [step, setStep] = useState('REQUEST');
   const [method, setMethod] = useState('EMAIL'); // 'EMAIL' | 'MOBILE'
@@ -174,9 +176,9 @@ export const ForgotPassword = () => {
               >
                 <KeyRound size={26} />
               </div>
-              <h1 className="auth-title">Forgot Password</h1>
+              <h1 className="auth-title">{t('auth.forgotTitle')}</h1>
               <p className="auth-subtitle">
-                Select your recovery channel to receive a cryptographically secure 6-digit OTP.
+                {t('auth.forgotSubtitle')}
               </p>
             </div>
 
@@ -184,7 +186,7 @@ export const ForgotPassword = () => {
             {error && (
               <Alert
                 type={is24HrBlocked ? 'warning' : 'error'}
-                title={is24HrBlocked ? 'Daily Reset Limit Reached' : null}
+                title={is24HrBlocked ? t('common.warning') : null}
                 message={error}
                 onClose={() => setError('')}
               />
@@ -201,7 +203,7 @@ export const ForgotPassword = () => {
                 }}
               >
                 <Mail size={16} />
-                <span>Email Recovery</span>
+                <span>{t('auth.emailTab')}</span>
               </button>
               <button
                 type="button"
@@ -212,7 +214,7 @@ export const ForgotPassword = () => {
                 }}
               >
                 <Smartphone size={16} />
-                <span>Mobile Recovery</span>
+                <span>{t('auth.mobileTab')}</span>
               </button>
             </div>
 
@@ -257,11 +259,11 @@ export const ForgotPassword = () => {
                 {loading ? (
                   <>
                     <Loader2 size={18} className="animate-spin" />
-                    <span>Dispatching OTP...</span>
+                    <span>{t('auth.sendingOtpBtn')}</span>
                   </>
                 ) : (
                   <>
-                    <span>Send Verification Code</span>
+                    <span>{t('auth.sendOtpBtn')}</span>
                     <ArrowRight size={18} />
                   </>
                 )}
@@ -280,7 +282,7 @@ export const ForgotPassword = () => {
                 }}
               >
                 <ArrowLeft size={16} />
-                <span>Back to Sign In</span>
+                <span>{t('auth.backToLogin')}</span>
               </Link>
             </div>
           </>

@@ -8,6 +8,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import { Link, useLocation, useNavigate, useParams } from '../Router';
 import { resumeAPI } from '../services/api';
 import { ResumeDashboard } from '../components/resumes/ResumeDashboard';
@@ -50,6 +51,7 @@ const createEmptyDraft = (user) => ({
 
 export const ResumeBuilder = () => {
   const { user, isAuthenticated, loading: authLoading } = useAuth();
+  const { t } = useLanguage();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { id: routeResumeId } = useParams();
@@ -375,17 +377,17 @@ export const ResumeBuilder = () => {
             <FileText size={40} color="#6366f1" />
           </div>
           <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ffffff', marginBottom: '10px' }}>
-            VYLO Premium Resume Builder
+            {t('resumes.authTitle')}
           </h2>
           <p style={{ color: 'var(--text-secondary)', lineHeight: '1.5', fontSize: '0.92rem', marginBottom: '24px' }}>
-            Sign in to create ATS-optimized resumes, manage multiple resume versions, and generate verified PDFs.
+            {t('resumes.authDesc')}
           </p>
           <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', flexWrap: 'wrap' }}>
             <Link to="/login" className="btn-primary" style={{ width: 'auto', padding: '10px 24px', backgroundColor: '#6366f1' }}>
-              Sign In to Continue
+              {t('common.signInToContinue')}
             </Link>
             <Link to="/register" className="btn-outline" style={{ padding: '10px 20px' }}>
-              Create Free Account
+              {t('common.createFreeAccount')}
             </Link>
           </div>
         </div>
@@ -402,8 +404,8 @@ export const ResumeBuilder = () => {
             <FileText size={24} color="#6366f1" />
           </div>
           <div>
-            <h1>Premium Resume Builder</h1>
-            <p>ATS-Optimized Single-Column Formats • Multi-Version Management • ₹50 PDF Downloads</p>
+            <h1>{t('resumes.pageTitle')}</h1>
+            <p>{t('resumes.pageSubtitle')}</p>
           </div>
         </div>
 
@@ -414,7 +416,7 @@ export const ResumeBuilder = () => {
             onClick={handleGoDashboard}
           >
             <LayoutDashboard size={15} />
-            <span>My Resumes</span>
+            <span>{t('resumes.tabMyResumes')}</span>
           </button>
 
           <button
@@ -422,7 +424,7 @@ export const ResumeBuilder = () => {
             onClick={handleCreateNew}
           >
             <Plus size={15} />
-            <span>New Resume</span>
+            <span>{t('resumes.tabNewResume')}</span>
           </button>
 
           <button
@@ -433,7 +435,7 @@ export const ResumeBuilder = () => {
             }}
           >
             <History size={15} />
-            <span>Orders & Downloads</span>
+            <span>{t('resumes.tabOrders')}</span>
           </button>
         </div>
       </div>

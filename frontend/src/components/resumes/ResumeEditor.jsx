@@ -17,6 +17,7 @@ import {
   Info,
   History
 } from 'lucide-react';
+import { useLanguage } from '../../context/LanguageContext';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -72,6 +73,19 @@ export const ResumeEditor = ({
   onViewHistory,
   onChange
 }) => {
+  const { t } = useLanguage();
+  const SECTION_LABELS = {
+    basics: t('resumes.secBasics'),
+    summary: t('resumes.secSummary'),
+    skills: t('resumes.secSkills'),
+    experience: t('resumes.secExperience'),
+    education: t('resumes.secEducation'),
+    projects: t('resumes.secProjects'),
+    certifications: t('resumes.secCertifications'),
+    achievements: t('resumes.secAchievements'),
+    languages: t('resumes.secLanguages'),
+    custom: t('resumes.secCustom')
+  };
   const [activeTab, setActiveTab] = useState('basics');
   const [formData, setFormData] = useState({
     title: initialData.title || 'My Professional Resume',
@@ -432,7 +446,7 @@ export const ResumeEditor = ({
       <div className="resume-editor-topbar">
         <button type="button" className="btn-outline" onClick={onCancel} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}>
           <ArrowLeft size={16} />
-          <span>Back to Resumes</span>
+          <span>{t('resumes.backToResumes')}</span>
         </button>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
@@ -444,7 +458,7 @@ export const ResumeEditor = ({
               style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem' }}
             >
               <History size={15} />
-              <span>Version History</span>
+              <span>{t('resumes.versionHistoryBtn')}</span>
             </button>
           )}
           <button
@@ -455,7 +469,7 @@ export const ResumeEditor = ({
             style={{ width: 'auto', display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#6366f1', padding: '9px 16px', fontSize: '0.88rem' }}
           >
             <Save size={16} />
-            <span>{saving ? 'Saving...' : isEditing ? 'Save New Version' : 'Create Resume'}</span>
+            <span>{saving ? t('resumes.savingBtn') : isEditing ? t('resumes.saveNewVersionBtn') : t('resumes.createResumeBtn')}</span>
           </button>
         </div>
       </div>
@@ -480,7 +494,7 @@ export const ResumeEditor = ({
               onClick={() => setActiveTab(sec.id)}
             >
               <Icon size={14} />
-              <span>{sec.label}</span>
+              <span>{SECTION_LABELS[sec.id] || sec.label}</span>
             </button>
           );
         })}

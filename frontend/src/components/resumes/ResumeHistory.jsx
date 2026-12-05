@@ -12,8 +12,10 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { resumeAPI } from '../../services/api';
+import { useLanguage } from '../../context/LanguageContext';
 
 export const ResumeHistory = ({ onDownloadPDF }) => {
+  const { t } = useLanguage();
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -67,15 +69,15 @@ export const ResumeHistory = ({ onDownloadPDF }) => {
       {/* Metrics Row */}
       <div className="history-metrics-grid">
         <div className="metric-box">
-          <div className="metric-label">TOTAL TRANSACTIONS</div>
+          <div className="metric-label">{t('resumes.totalTransactions')}</div>
           <div className="metric-val">{history.length}</div>
         </div>
         <div className="metric-box">
-          <div className="metric-label">UNLOCKED VERSIONS</div>
+          <div className="metric-label">{t('resumes.unlockedVersions')}</div>
           <div className="metric-val" style={{ color: '#4ade80' }}>{successfulCount}</div>
         </div>
         <div className="metric-box">
-          <div className="metric-label">TOTAL PDF DOWNLOADS</div>
+          <div className="metric-label">{t('resumes.totalDownloads')}</div>
           <div className="metric-val" style={{ color: '#818cf8' }}>{totalDownloads}</div>
         </div>
       </div>
@@ -87,19 +89,19 @@ export const ResumeHistory = ({ onDownloadPDF }) => {
             className={`btn-filter ${filter === 'ALL' ? 'active' : ''}`}
             onClick={() => setFilter('ALL')}
           >
-            All Transactions ({history.length})
+            {t('resumes.filterAll', { count: history.length })}
           </button>
           <button
             className={`btn-filter ${filter === 'SUCCESS' ? 'active' : ''}`}
             onClick={() => setFilter('SUCCESS')}
           >
-            Successful ({successfulCount})
+            {t('resumes.filterSuccess', { count: successfulCount })}
           </button>
           <button
             className={`btn-filter ${filter === 'FAILED' ? 'active' : ''}`}
             onClick={() => setFilter('FAILED')}
           >
-            Failed / Cancelled
+            {t('resumes.filterFailed')}
           </button>
         </div>
 
@@ -110,13 +112,13 @@ export const ResumeHistory = ({ onDownloadPDF }) => {
           style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', padding: '6px 12px' }}
         >
           <RefreshCw size={13} className={loading ? 'spin' : ''} />
-          <span>Refresh</span>
+          <span>{t('common.refresh')}</span>
         </button>
       </div>
 
       {loading ? (
         <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-secondary)' }}>
-          Loading payment history...
+          {t('common.loading')}
         </div>
       ) : error ? (
         <div style={{ padding: '14px', background: 'var(--error-bg)', color: '#fca5a5', borderRadius: '8px', fontSize: '0.85rem' }}>
@@ -124,7 +126,7 @@ export const ResumeHistory = ({ onDownloadPDF }) => {
         </div>
       ) : filteredHistory.length === 0 ? (
         <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)', border: '1px dashed var(--border-color)', borderRadius: '10px' }}>
-          No transaction records found matching the filter.
+          {t('resumes.noTransactions')}
         </div>
       ) : (
         <div className="history-table-wrapper">

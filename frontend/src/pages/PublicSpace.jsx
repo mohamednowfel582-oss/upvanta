@@ -14,6 +14,7 @@ import {
   Layers
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import { useParams, useLocation } from '../Router';
 import { publicSpaceAPI } from '../services/api';
 
@@ -29,6 +30,7 @@ import './PublicSpace.css';
 
 export const PublicSpace = () => {
   const { user, isAuthenticated } = useAuth();
+  const { t } = useLanguage();
   const params = useParams();
   const location = useLocation();
 
@@ -279,7 +281,7 @@ export const PublicSpace = () => {
                 className={`ps-tab-btn ${activeTab === 'for-you' ? 'active' : ''}`}
               >
                 <Compass size={16} />
-                <span>For You</span>
+                <span>{t('publicSpace.forYou')}</span>
               </button>
 
               <button
@@ -287,7 +289,7 @@ export const PublicSpace = () => {
                 className={`ps-tab-btn ${activeTab === 'friends-following' ? 'active' : ''}`}
               >
                 <Users size={16} />
-                <span>Friends & Following</span>
+                <span>{t('publicSpace.friendsFollowing')}</span>
               </button>
 
               <button
@@ -295,7 +297,7 @@ export const PublicSpace = () => {
                 className={`ps-tab-btn ${activeTab === 'my-posts' ? 'active' : ''}`}
               >
                 <User size={16} />
-                <span>My Posts</span>
+                <span>{t('publicSpace.myPosts')}</span>
               </button>
 
               <button
@@ -303,7 +305,7 @@ export const PublicSpace = () => {
                 className={`ps-tab-btn ${activeTab === 'saved' ? 'active' : ''}`}
               >
                 <Bookmark size={16} />
-                <span>Saved</span>
+                <span>{t('publicSpace.savedPosts')}</span>
               </button>
             </div>
           )}
@@ -314,6 +316,7 @@ export const PublicSpace = () => {
               {/* Post Composer (Only shown on feeds if authenticated) */}
               {isAuthenticated && activeTab !== 'saved' && (
                 <PostComposer
+                  user={user}
                   quota={postingQuota}
                   postingQuota={postingQuota}
                   onPostCreated={handlePostCreated}
@@ -338,7 +341,7 @@ export const PublicSpace = () => {
                     className="spin"
                     style={{ margin: '0 auto 12px', color: 'var(--brand-red)' }}
                   />
-                  <p>Loading Public Space stream...</p>
+                  <p>{t('publicSpace.loadingPosts')}</p>
                 </div>
               ) : posts.length === 0 ? (
                 <div
@@ -360,17 +363,8 @@ export const PublicSpace = () => {
                       marginBottom: '6px'
                     }}
                   >
-                    No posts found
+                    {t('publicSpace.noPostsFound')}
                   </h3>
-                  <p style={{ fontSize: '0.86rem', maxWidth: '420px', margin: '0 auto' }}>
-                    {activeTab === 'saved'
-                      ? 'You have not saved any posts yet. Click the bookmark icon on any post to read it later.'
-                      : activeTab === 'friends-following'
-                      ? 'No posts from friends or following creators yet. Add friends or follow creators to see their content here!'
-                      : activeTab === 'hashtag'
-                      ? `No posts found tagged with #${activeHashtag}. Be the first to share one!`
-                      : 'There are no posts to display. Be the first to share your thoughts in Public Space!'}
-                  </p>
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
@@ -406,10 +400,10 @@ export const PublicSpace = () => {
                       {loadingMore ? (
                         <>
                           <RefreshCw size={15} className="spin" />
-                          <span>Loading more posts...</span>
+                          <span>{t('publicSpace.loadingPosts')}</span>
                         </>
                       ) : (
-                        <span>Load more posts</span>
+                        <span>{t('publicSpace.loadMore')}</span>
                       )}
                     </button>
                   )}

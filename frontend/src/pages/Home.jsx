@@ -2,44 +2,46 @@ import React from 'react';
 import { Play, ShieldCheck, KeyRound, Clock, Eye, Sparkles, CheckCircle2 } from 'lucide-react';
 import { Link } from '../Router';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 
 export const Home = () => {
-  const { isAuthenticated, user, mustChangePassword } = useAuth();
+  const { isAuthenticated } = useAuth();
+  const { t } = useLanguage();
 
   const dummyVideos = [
     {
       id: '1',
-      title: 'Building a Full-Stack YouTube Clone with Secure Auth & OTP Recovery',
+      title: t('home.video1Title'),
       channel: 'VYLO Tech',
-      views: '124K views',
-      time: '2 days ago',
+      views: t('home.views', { count: '124K' }),
+      time: t('common.daysAgo', { count: 2 }),
       duration: '18:42',
       thumbnail: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=600&auto=format&fit=crop&q=60'
     },
     {
       id: '2',
-      title: 'Advanced Cybersecurity: Preventing OTP Brute Force & Rate Limiting',
+      title: t('home.video2Title'),
       channel: 'SecOps Mastery',
-      views: '89K views',
-      time: '5 days ago',
+      views: t('home.views', { count: '89K' }),
+      time: t('common.daysAgo', { count: 5 }),
       duration: '14:15',
       thumbnail: 'https://images.unsplash.com/photo-1550751827-4bd374c3f58b?w=600&auto=format&fit=crop&q=60'
     },
     {
       id: '3',
-      title: 'Modern UI/UX Design for Video Streaming Platforms',
+      title: t('home.video3Title'),
       channel: 'DesignVerse',
-      views: '45K views',
-      time: '1 week ago',
+      views: t('home.views', { count: '45K' }),
+      time: t('common.daysAgo', { count: 7 }),
       duration: '22:08',
       thumbnail: 'https://images.unsplash.com/photo-1579546929518-9e396f3cc809?w=600&auto=format&fit=crop&q=60'
     },
     {
       id: '4',
-      title: 'Full Stack Node.js & React Web App Architecture in 2026',
+      title: t('home.video4Title'),
       channel: 'DevLaunch',
-      views: '210K views',
-      time: '3 weeks ago',
+      views: t('home.views', { count: '210K' }),
+      time: t('common.daysAgo', { count: 21 }),
       duration: '31:50',
       thumbnail: 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=600&auto=format&fit=crop&q=60'
     }
@@ -47,7 +49,7 @@ export const Home = () => {
 
   return (
     <div className="page-wrapper">
-      {/* Module 2 Internship Banner */}
+      {/* Banner */}
       <div
         style={{
           background: 'linear-gradient(135deg, #1f1b24 0%, #15151e 100%)',
@@ -65,33 +67,33 @@ export const Home = () => {
         <div style={{ maxWidth: 650 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#c084fc', fontSize: '0.82rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>
             <Sparkles size={16} />
-            <span>Elevance Skills Internship • Module 2 Active</span>
+            <span>{t('home.moduleBadge')}</span>
           </div>
           <h2 style={{ fontSize: '1.45rem', fontWeight: 800, color: '#fff', marginBottom: 6 }}>
-            Forgot Password & Secure OTP Verification
+            {t('home.heroTitle')}
           </h2>
           <p style={{ color: '#9ca3af', fontSize: '0.92rem', lineHeight: 1.5 }}>
-            Production-grade password recovery flow with dual-channel recovery (Email & SMS), cryptographically secure 6-digit OTPs, SHA-256 storage, 24-hour rate limit protection, temporary English passwords, and full security audit logging.
+            {t('home.heroDesc')}
           </p>
         </div>
 
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           <Link to="/forgot-password" className="btn-primary" style={{ width: 'auto', padding: '10px 20px' }}>
             <KeyRound size={16} />
-            <span>Test Password Recovery</span>
+            <span>{t('home.testRecoveryBtn')}</span>
           </Link>
 
           {isAuthenticated && (
             <Link to="/account" className="btn-secondary">
               <ShieldCheck size={16} color="#4ade80" />
-              <span>View Security Audit</span>
+              <span>{t('home.viewSecurityAuditBtn')}</span>
             </Link>
           )}
         </div>
       </div>
 
       {/* Video Feed */}
-      <h3 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: 18 }}>Recommended Videos</h3>
+      <h3 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: 18 }}>{t('home.recommendedVideos')}</h3>
 
       <div
         style={{

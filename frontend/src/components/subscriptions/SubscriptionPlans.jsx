@@ -11,6 +11,7 @@ import {
   Lock
 } from 'lucide-react';
 import { subscriptionAPI } from '../../services/api';
+import { useLanguage } from '../../context/LanguageContext';
 import PaymentWindowBanner from './PaymentWindowBanner';
 
 export const SubscriptionPlans = ({
@@ -19,6 +20,7 @@ export const SubscriptionPlans = ({
   onInitiateUpgrade,
   isPaymentWindowOpen = true
 }) => {
+  const { t } = useLanguage();
   const [selectedPlanId, setSelectedPlanId] = useState(null);
   const [creatingOrderFor, setCreatingOrderFor] = useState(null);
   const [orderError, setOrderError] = useState(null);
@@ -115,9 +117,9 @@ export const SubscriptionPlans = ({
 
       {/* Plan Section Header */}
       <div className="plans-header">
-        <h2 className="plans-title">Choose Your Application Plan</h2>
+        <h2 className="plans-title">{t('subscriptions.choosePlanTitle')}</h2>
         <p className="plans-subtitle">
-          Scale your reach with higher monthly application limits for creator grants, partner sponsorships, and platform verification.
+          {t('subscriptions.choosePlanSub')}
         </p>
       </div>
 
@@ -202,11 +204,11 @@ export const SubscriptionPlans = ({
               <div className="plan-card-footer">
                 {isCurrent ? (
                   <button disabled className="btn-plan btn-current">
-                    Current Plan
+                    {t('subscriptions.currentPlanBtn')}
                   </button>
                 ) : isFree ? (
                   <button disabled className="btn-plan btn-disabled">
-                    Complimentary Baseline
+                    {t('subscriptions.freeTierBtn')}
                   </button>
                 ) : (
                   <button

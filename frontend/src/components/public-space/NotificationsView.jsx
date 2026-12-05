@@ -12,6 +12,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { publicSpaceAPI } from '../../services/api';
+import { useLanguage } from '../../context/LanguageContext';
 
 const formatTimeAgo = (dateInput) => {
   if (!dateInput) return '';
@@ -84,6 +85,7 @@ const getNotificationMeta = (type) => {
 };
 
 export const NotificationsView = ({ onNotificationsUpdated, onSelectPost, onSelectUser, showToast }) => {
+  const { t } = useLanguage();
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -175,10 +177,10 @@ export const NotificationsView = ({ onNotificationsUpdated, onSelectPost, onSele
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <Bell size={20} color="var(--brand-red)" />
-          <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>Notifications</h2>
+          <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>{t('publicSpace.notificationsTitle')}</h2>
           {unreadCount > 0 && (
             <span className="ps-nav-badge" style={{ fontSize: '0.75rem' }}>
-              {unreadCount} unread
+              {unreadCount}
             </span>
           )}
         </div>
@@ -197,14 +199,14 @@ export const NotificationsView = ({ onNotificationsUpdated, onSelectPost, onSele
               }}
             >
               <CheckCheck size={14} color="#22c55e" />
-              <span>Mark all read</span>
+              <span>{t('publicSpace.markAllRead')}</span>
             </button>
           )}
 
           <button
             onClick={loadNotifications}
             className="ps-icon-btn"
-            title="Refresh notifications"
+            title={t('common.refresh')}
           >
             <RefreshCw size={15} className={loading ? 'spin' : ''} />
           </button>
@@ -214,7 +216,7 @@ export const NotificationsView = ({ onNotificationsUpdated, onSelectPost, onSele
       {/* Notifications list */}
       {loading ? (
         <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-          Loading your notifications...
+          {t('common.loading')}
         </div>
       ) : notifications.length === 0 ? (
         <div
@@ -228,10 +230,7 @@ export const NotificationsView = ({ onNotificationsUpdated, onSelectPost, onSele
           }}
         >
           <Bell size={38} style={{ margin: '0 auto 12px', opacity: 0.4 }} />
-          <p style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>No notifications yet</p>
-          <p style={{ fontSize: '0.84rem', marginTop: '4px' }}>
-            When someone likes your posts, replies, mentions you, or connects, you'll see it here.
-          </p>
+          <p style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>{t('publicSpace.noNotifications')}</p>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>

@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   AlertCircle
 } from 'lucide-react';
+import { useLanguage } from '../../context/LanguageContext';
 
 export const ResumeDashboard = ({
   resumes = [],
@@ -25,13 +26,14 @@ export const ResumeDashboard = ({
   onViewHistory,
   onTriggerDownload
 }) => {
+  const { t } = useLanguage();
   if (loading) {
     return (
       <div style={{ padding: '60px', textAlign: 'center', color: 'var(--text-secondary)' }}>
         <div className="spin" style={{ display: 'inline-block', marginBottom: '12px' }}>
           <FileText size={32} color="#6366f1" />
         </div>
-        <div>Loading your resumes...</div>
+        <div>{t('resumes.loadingResumes')}</div>
       </div>
     );
   }
@@ -43,18 +45,18 @@ export const ResumeDashboard = ({
           <FileText size={48} color="#6366f1" />
         </div>
         <h2 style={{ fontSize: '1.4rem', fontWeight: 600, color: '#ffffff', marginBottom: '8px' }}>
-          No Resumes Created Yet
+          {t('resumes.emptyTitle')}
         </h2>
         <p style={{ color: 'var(--text-secondary)', maxWidth: '460px', margin: '0 auto 24px', lineHeight: '1.5', fontSize: '0.9rem' }}>
-          Create your first Applicant Tracking System (ATS) optimized resume. Single-column, clean typography, multiple versions, and instant PDF generation.
+          {t('resumes.emptyDesc')}
         </p>
         <button
           className="btn-primary"
           onClick={onCreateNew}
-          style={{ padding: '12px 24px', fontSize: '0.95rem', display: 'inline-flex', alignItems: 'center', gap: '8px', backgroundColor: '#6366f1' }}
+          style={{ width: 'auto', padding: '12px 24px', fontSize: '0.95rem', display: 'inline-flex', alignItems: 'center', gap: '8px', backgroundColor: '#6366f1' }}
         >
           <Plus size={18} />
-          <span>Create Your First Resume</span>
+          <span>{t('resumes.createFirstBtn')}</span>
         </button>
       </div>
     );
@@ -75,9 +77,9 @@ export const ResumeDashboard = ({
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
                     <h3 className="resume-card-title">{resume.title}</h3>
                     {resume.isDefault && (
-                      <span className="badge-default" title="Default resume for job applications">
+                      <span className="badge-default" title={t('common.defaultLabel')}>
                         <Star size={11} fill="#fbbf24" color="#fbbf24" />
-                        <span>Default</span>
+                        <span>{t('common.defaultLabel')}</span>
                       </span>
                     )}
                   </div>
@@ -87,12 +89,12 @@ export const ResumeDashboard = ({
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
                   <span className="badge-version">v{resume.version || 1}</span>
                   {isCurrentPaid ? (
-                    <span className="badge-paid" title="Version unlocked">
-                      <CheckCircle size={11} /> Unlocked
+                    <span className="badge-paid" title={t('resumes.unlockedBadge')}>
+                      <CheckCircle size={11} /> {t('resumes.unlockedBadge')}
                     </span>
                   ) : (
-                    <span className="badge-unpaid" title="Paid generation required">
-                      ₹50 to unlock
+                    <span className="badge-unpaid" title={t('resumes.payToUnlockBadge')}>
+                      {t('resumes.payToUnlockBadge')}
                     </span>
                   )}
                 </div>
@@ -102,10 +104,10 @@ export const ResumeDashboard = ({
               <div className="resume-card-meta">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
                   <Clock size={13} />
-                  <span>Updated: {new Date(resume.updatedAt || resume.createdAt).toLocaleDateString()}</span>
+                  <span>{t('resumes.updatedLabel')} {new Date(resume.updatedAt || resume.createdAt).toLocaleDateString()}</span>
                 </div>
                 <div>
-                  {resume.versionHistory ? `${resume.versionHistory.length} version(s)` : '1 version'}
+                  {t('resumes.versionsCount', { count: resume.versionHistory ? resume.versionHistory.length : 1 })}
                 </div>
               </div>
 
@@ -121,20 +123,20 @@ export const ResumeDashboard = ({
                   className="btn-primary resume-action-btn"
                   onClick={() => onEdit(resume)}
                   style={{ backgroundColor: '#6366f1' }}
-                  title="Open ATS Resume Editor"
+                  title={t('resumes.editBtn')}
                 >
                   <Edit3 size={15} />
-                  <span>Edit</span>
+                  <span>{t('resumes.editBtn')}</span>
                 </button>
 
                 <button
                   className="btn-outline resume-action-btn"
                   onClick={() => onTriggerDownload(resume, resume.version)}
                   style={{ color: isCurrentPaid ? '#4ade80' : 'var(--text-primary)', borderColor: isCurrentPaid ? 'rgba(43, 166, 64, 0.4)' : 'var(--border-color)' }}
-                  title={isCurrentPaid ? 'Download ATS PDF' : 'Unlock and Download ATS PDF (₹50)'}
+                  title={isCurrentPaid ? t('resumes.downloadBtn') : t('resumes.unlockPdfBtn')}
                 >
                   <Download size={15} />
-                  <span>{isCurrentPaid ? 'Download' : 'Unlock PDF'}</span>
+                  <span>{isCurrentPaid ? t('resumes.downloadBtn') : t('resumes.unlockPdfBtn')}</span>
                 </button>
 
                 <button

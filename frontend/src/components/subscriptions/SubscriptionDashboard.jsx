@@ -12,12 +12,15 @@ import {
   Send
 } from 'lucide-react';
 
+import { useLanguage } from '../../context/LanguageContext';
+
 export const SubscriptionDashboard = ({
   subscription,
   quota,
   onNavigateTab,
   onOpenApply
 }) => {
+  const { t } = useLanguage();
   const currentPlan = subscription?.plan || quota?.plan || 'FREE';
   const planName = subscription?.planName || quota?.planName || 'Free';
   const monthlyLimit = quota?.monthlyLimit ?? subscription?.monthlyLimit ?? 1;
@@ -68,8 +71,8 @@ export const SubscriptionDashboard = ({
           </div>
           <h2 className="hero-title">
             {isUnlimited
-              ? 'Unlimited Monthly Applications'
-              : `${remaining} of ${monthlyLimit} Applications Available`}
+              ? t('subscriptions.unlimitedApplications')
+              : t('subscriptions.appsAvailable', { remaining, limit: monthlyLimit })}
           </h2>
           <p className="hero-subtitle">
             {isQuotaExhausted ? (
@@ -90,7 +93,7 @@ export const SubscriptionDashboard = ({
               className={`btn-primary ${isQuotaExhausted ? 'disabled' : ''}`}
             >
               <Send size={16} />
-              <span>Submit Application</span>
+              <span>{t('subscriptions.submitApplication')}</span>
             </button>
 
             {currentPlan !== 'GOLD' && (
@@ -99,7 +102,7 @@ export const SubscriptionDashboard = ({
                 className="btn-outline btn-upgrade-hero"
               >
                 <Sparkles size={16} color="var(--brand-red)" />
-                <span>Upgrade Plan</span>
+                <span>{t('subscriptions.upgradePlan')}</span>
                 <ArrowUpRight size={14} />
               </button>
             )}
@@ -109,7 +112,7 @@ export const SubscriptionDashboard = ({
               className="btn-outline"
             >
               <History size={16} />
-              <span>Billing History</span>
+              <span>{t('subscriptions.billingHistory')}</span>
             </button>
           </div>
         </div>
@@ -117,7 +120,7 @@ export const SubscriptionDashboard = ({
         {/* Hero Progress Gauge */}
         <div className="hero-right">
           <div className="gauge-card">
-            <span className="gauge-title">Monthly Quota Consumption</span>
+            <span className="gauge-title">{t('subscriptions.monthlyConsumption')}</span>
             <div className="gauge-metric">
               <span className="gauge-number">{used}</span>
               <span className="gauge-divider">/</span>

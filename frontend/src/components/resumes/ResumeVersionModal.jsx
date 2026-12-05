@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { X, History, Clock, FileText, CheckCircle, AlertTriangle, ArrowRight, RotateCcw, Download } from 'lucide-react';
 import { resumeAPI } from '../../services/api';
+import { useLanguage } from '../../context/LanguageContext';
 
 export const ResumeVersionModal = ({ resume, onRestoreVersion, onDownloadVersion, onClose }) => {
+  const { t } = useLanguage();
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -52,7 +54,7 @@ export const ResumeVersionModal = ({ resume, onRestoreVersion, onDownloadVersion
               <History size={20} />
             </div>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1.15rem', color: '#ffffff' }}>Resume Version History</h3>
+              <h3 style={{ margin: 0, fontSize: '1.15rem', color: '#ffffff' }}>{t('resumes.versionHistoryTitle')}</h3>
               <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                 {resume.title} — Current Version {resume.version || 1}
               </p>
@@ -154,7 +156,7 @@ export const ResumeVersionModal = ({ resume, onRestoreVersion, onDownloadVersion
                         title="Load this snapshot into editor"
                       >
                         <RotateCcw size={13} />
-                        <span>Restore Draft</span>
+                        <span>{t('resumes.restoreDraft')}</span>
                       </button>
                     </div>
                   </div>
@@ -166,7 +168,7 @@ export const ResumeVersionModal = ({ resume, onRestoreVersion, onDownloadVersion
           {/* Footer */}
           <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'flex-end' }}>
             <button className="btn-outline" onClick={onClose} style={{ padding: '8px 16px', fontSize: '0.85rem' }}>
-              Close
+              {t('common.close')}
             </button>
           </div>
         </div>

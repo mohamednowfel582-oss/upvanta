@@ -1,8 +1,10 @@
 import React, { useState, useRef } from 'react';
 import { Image, Video, Globe, Users, Lock, Send, X, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { publicSpaceAPI } from '../../services/api';
+import { useLanguage } from '../../context/LanguageContext';
 
 export const PostComposer = ({ user, quota, postingQuota, onPostCreated, showToast }) => {
+  const { t } = useLanguage();
   const currentQuota = quota || postingQuota;
   const [content, setContent] = useState('');
   const [privacy, setPrivacy] = useState('PUBLIC');
@@ -210,7 +212,7 @@ export const PostComposer = ({ user, quota, postingQuota, onPostCreated, showToa
         </div>
         <textarea
           className="ps-composer-textarea"
-          placeholder={isZeroFriends ? 'Add friends to start sharing your thoughts with VYLO...' : "What's happening in your space? Use #hashtags or @mentions..."}
+          placeholder={t('publicSpace.shareThoughts')}
           value={content}
           onChange={(e) => {
             setContent(e.target.value);
@@ -314,9 +316,9 @@ export const PostComposer = ({ user, quota, postingQuota, onPostCreated, showToa
             disabled={loading || isZeroFriends}
             title="Select who can view this post"
           >
-            <option value="PUBLIC">🌐 Public</option>
-            <option value="FRIENDS_ONLY">👥 Friends Only</option>
-            <option value="PRIVATE">🔒 Private</option>
+            <option value="PUBLIC">🌐 {t('publicSpace.privacyPublic')}</option>
+            <option value="FRIENDS_ONLY">👥 {t('publicSpace.privacyFriends')}</option>
+            <option value="PRIVATE">🔒 {t('publicSpace.privacyPrivate')}</option>
           </select>
         </div>
 
@@ -324,8 +326,11 @@ export const PostComposer = ({ user, quota, postingQuota, onPostCreated, showToa
           {currentQuota && (
             <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
               {isUnlimited
-                ? 'Unlimited posts'
-                : `${remainingPosts ?? 0} / ${dailyLimit ?? 0} left today`}
+                ? t('publicSpace.unlimitedPosts')
+                : t('publicSpace.postsLeftToday', {
+                    remaining: remainingPosts ?? 0,
+                    limit: dailyLimit ?? 0
+                  })}
             </span>
           )}
 
@@ -336,7 +341,7 @@ export const PostComposer = ({ user, quota, postingQuota, onPostCreated, showToa
             disabled={loading || !content.trim() || isZeroFriends || !canPost}
           >
             <Send size={15} />
-            <span>{loading ? 'Publishing...' : 'Post'}</span>
+            <span>{loading ? t('publicSpace.publishing') : t('publicSpace.publishPost')}</span>
           </button>
         </div>
       </div>
