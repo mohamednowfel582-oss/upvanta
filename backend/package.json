@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node tests/integrationRunner.js && node tests/publicSpaceFoundation.test.js && node tests/publicSpacePhase2.test.js && node tests/publicSpaceE2E.test.js && node tests/publicSpaceAcceptance.test.js && node tests/subscriptionModule3.test.js && node tests/resumeModule4.test.js && node tests/languageModule5.test.js",
+    "test": "node tests/integrationRunner.js && node tests/publicSpaceFoundation.test.js && node tests/publicSpacePhase2.test.js && node tests/publicSpaceE2E.test.js && node tests/publicSpaceAcceptance.test.js && node tests/subscriptionModule3.test.js && node tests/resumeModule4.test.js && node tests/languageModule5.test.js && node tests/securityModule6.test.js",
     "test:acceptance": "node tests/publicSpaceAcceptance.test.js",
     "test:module1": "node tests/publicSpaceFoundation.test.js && node tests/publicSpacePhase2.test.js && node tests/publicSpaceE2E.test.js && node tests/publicSpaceAcceptance.test.js",
     "test:module1:phase1": "node tests/publicSpaceFoundation.test.js",
@@ -16,6 +16,7 @@
     "test:module3": "node tests/subscriptionModule3.test.js",
     "test:module4": "node tests/resumeModule4.test.js",
     "test:module5": "node tests/languageModule5.test.js",
+    "test:module6": "node tests/securityModule6.test.js",
     "test:supertest": "node --test tests/forgotPassword.test.js"
   },
   "dependencies": {

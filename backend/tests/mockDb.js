@@ -21,6 +21,10 @@ class MockDatabase {
     this.resumePayments = [];
     this.languageOtps = [];
     this.languageHistories = [];
+    this.loginActivities = [];
+    this.loginOtps = [];
+    this.trustedDevices = [];
+    this.userSessions = [];
     this.idCounter = 1;
     this._suppressDiskSync = false;
     this._isWriting = false;
@@ -50,6 +54,10 @@ class MockDatabase {
     this.resumePayments = [];
     this.languageOtps = [];
     this.languageHistories = [];
+    this.loginActivities = [];
+    this.loginOtps = [];
+    this.trustedDevices = [];
+    this.userSessions = [];
     this.idCounter = 1;
   }
 
@@ -90,6 +98,10 @@ class MockDatabase {
         resumePayments: this.resumePayments,
         languageOtps: this.languageOtps,
         languageHistories: this.languageHistories,
+        loginActivities: this.loginActivities,
+        loginOtps: this.loginOtps,
+        trustedDevices: this.trustedDevices,
+        userSessions: this.userSessions,
         idCounter: this.idCounter
       };
 
@@ -178,6 +190,10 @@ class MockDatabase {
         if (Array.isArray(parsed.resumePayments)) this.resumePayments = parsed.resumePayments;
         if (Array.isArray(parsed.languageOtps)) this.languageOtps = parsed.languageOtps;
         if (Array.isArray(parsed.languageHistories)) this.languageHistories = parsed.languageHistories;
+        if (Array.isArray(parsed.loginActivities)) this.loginActivities = parsed.loginActivities;
+        if (Array.isArray(parsed.loginOtps)) this.loginOtps = parsed.loginOtps;
+        if (Array.isArray(parsed.trustedDevices)) this.trustedDevices = parsed.trustedDevices;
+        if (Array.isArray(parsed.userSessions)) this.userSessions = parsed.userSessions;
         if (typeof parsed.idCounter === 'number') this.idCounter = parsed.idCounter;
         this.rehydrateDatesAndMethods();
         return true;
@@ -204,7 +220,7 @@ class MockDatabase {
       }
     };
 
-    rehydrateCollection(this.users, ['createdAt', 'updatedAt']);
+    rehydrateCollection(this.users, ['createdAt', 'updatedAt', 'tokensValidAfter']);
     rehydrateCollection(this.otps, ['expiresAt', 'createdAt', 'updatedAt']);
     rehydrateCollection(this.histories, ['createdAt', 'updatedAt']);
     rehydrateCollection(this.posts, ['createdAt', 'updatedAt', 'editedAt']);
@@ -267,6 +283,14 @@ class MockDatabase {
       if (!u.preferredLanguage) u.preferredLanguage = 'en';
     });
     this.languageOtps.forEach((o) => this.attachLanguageOtpMethods(o));
+    rehydrateCollection(this.loginActivities, ['loginAt', 'createdAt', 'updatedAt']);
+    rehydrateCollection(this.loginOtps, ['expiresAt', 'resendCooldownUntil', 'verifiedAt', 'createdAt', 'updatedAt']);
+    rehydrateCollection(this.trustedDevices, ['trustedAt', 'lastUsedAt', 'revokedAt', 'createdAt', 'updatedAt']);
+    rehydrateCollection(this.userSessions, ['lastActiveAt', 'expiresAt', 'revokedAt', 'createdAt', 'updatedAt']);
+    this.loginActivities.forEach((item) => this.attachLanguageOtpMethods(item));
+    this.loginOtps.forEach((item) => this.attachLanguageOtpMethods(item));
+    this.trustedDevices.forEach((item) => this.attachLanguageOtpMethods(item));
+    this.userSessions.forEach((item) => this.attachLanguageOtpMethods(item));
   }
 
   attachLanguageOtpMethods(o) {
@@ -564,6 +588,7 @@ function setupMockMongoose() {
       preferredLanguage: doc.preferredLanguage || 'en',
       mustChangePassword: doc.mustChangePassword || false,
       lastPasswordResetRequestAt: doc.lastPasswordResetRequestAt || null,
+      tokensValidAfter: doc.tokensValidAfter || null,
       createdAt: new Date(),
       updatedAt: new Date(),
       comparePassword: async function (entered) {
@@ -649,6 +674,7 @@ function setupMockMongoose() {
       if (update.savedPosts) user.savedPosts = update.savedPosts;
       if (update.bio !== undefined) user.bio = update.bio;
       if (update.preferredLanguage !== undefined) user.preferredLanguage = update.preferredLanguage;
+      if (update.tokensValidAfter !== undefined) user.tokensValidAfter = update.tokensValidAfter;
       user.updatedAt = new Date();
       db.saveToDisk();
     }
@@ -2396,6 +2422,393 @@ function setupMockMongoose() {
     }
     db.languageHistories = db.languageHistories.filter((h) => {
       if (filter.userId && h.userId.toString() === filter.userId.toString()) return false;
+      return true;
+    });
+    db.saveToDisk();
+    return { acknowledged: true };
+  };
+
+  // Override LoginActivity methods (Module 6)
+  const LoginActivity = require('../models/LoginActivity');
+  LoginActivity.create = async function (doc) {
+    const record = {
+      _id: doc._id || db.generateId(),
+      userId: doc.userId !== undefined ? doc.userId : null,
+      attemptId: doc.attemptId,
+      identifierMasked: doc.identifierMasked || '',
+      ipAddress: doc.ipAddress || '',
+      browserName: doc.browserName || 'Unknown Browser',
+      browserVersion: doc.browserVersion || '',
+      browser: doc.browser || 'Unknown Browser',
+      osName: doc.osName || 'Unknown OS',
+      osVersion: doc.osVersion || '',
+      os: doc.os || 'Unknown OS',
+      deviceType: doc.deviceType || 'Desktop',
+      deviceFingerprint: doc.deviceFingerprint || '',
+      userAgent: doc.userAgent || '',
+      location: doc.location || { city: '', region: '', country: '', label: 'Unavailable' },
+      loginStatus: doc.loginStatus,
+      verificationStatus: doc.verificationStatus,
+      failureReason: doc.failureReason || '',
+      loginAt: doc.loginAt ? new Date(doc.loginAt) : new Date(),
+      createdAt: new Date(),
+      updatedAt: new Date()
+    };
+    db.attachLanguageOtpMethods(record);
+    db.loginActivities.push(record);
+    db.saveToDisk();
+    return record;
+  };
+
+  LoginActivity.findOne = function (query = {}) {
+    const exec = async () => {
+      const found = db.loginActivities.filter((item) => {
+        if (query._id && item._id.toString() !== query._id.toString()) return false;
+        if (query.attemptId && item.attemptId !== query.attemptId) return false;
+        if (query.userId && (!item.userId || item.userId.toString() !== query.userId.toString())) return false;
+        if (query.loginStatus && item.loginStatus !== query.loginStatus) return false;
+        return true;
+      });
+      return found.length ? found[found.length - 1] : null;
+    };
+    return {
+      exec,
+      sort: () => ({ exec, then: (resolve, reject) => exec().then(resolve, reject) }),
+      then: (resolve, reject) => exec().then(resolve, reject)
+    };
+  };
+
+  LoginActivity.findById = function (id) {
+    const exec = async () => {
+      if (!id) return null;
+      return db.loginActivities.find((item) => item._id.toString() === id.toString()) || null;
+    };
+    return {
+      exec,
+      then: (resolve, reject) => exec().then(resolve, reject)
+    };
+  };
+
+  LoginActivity.find = function (query = {}) {
+    const getItems = async () => {
+      return db.loginActivities.filter((item) => {
+        if (query.userId && (!item.userId || item.userId.toString() !== query.userId.toString())) return false;
+        if (query.attemptId && item.attemptId !== query.attemptId) return false;
+        if (query.loginStatus && item.loginStatus !== query.loginStatus) return false;
+        if (query.verificationStatus && item.verificationStatus !== query.verificationStatus) return false;
+        return true;
+      });
+    };
+    return makeChainableQuery(getItems);
+  };
+
+  LoginActivity.findByIdAndUpdate = async function (id, update) {
+    const record = db.loginActivities.find((item) => item._id.toString() === id.toString());
+    if (record) {
+      Object.assign(record, update);
+      record.updatedAt = new Date();
+      db.saveToDisk();
+    }
+    return record;
+  };
+
+  LoginActivity.deleteMany = async function (filter = {}) {
+    if (!filter || Object.keys(filter).length === 0) {
+      db.loginActivities = [];
+      db.saveToDisk();
+      return { acknowledged: true };
+    }
+    db.loginActivities = db.loginActivities.filter((item) => {
+      if (filter.userId && item.userId && item.userId.toString() === filter.userId.toString()) return false;
+      return true;
+    });
+    db.saveToDisk();
+    return { acknowledged: true };
+  };
+
+  // Override LoginOTP methods (Module 6)
+  const LoginOTP = require('../models/LoginOTP');
+  LoginOTP.create = async function (doc) {
+    const record = {
+      _id: doc._id || db.generateId(),
+      userId: doc.userId,
+      attemptId: doc.attemptId,
+      loginActivityId: doc.loginActivityId || null,
+      action: doc.action || 'CHROME_LOGIN_OTP',
+      email: doc.email,
+      deviceFingerprint: doc.deviceFingerprint,
+      ipAddress: doc.ipAddress || '',
+      otpHash: doc.otpHash,
+      expiresAt: doc.expiresAt ? new Date(doc.expiresAt) : new Date(Date.now() + 10 * 60 * 1000),
+      resendCooldownUntil: doc.resendCooldownUntil ? new Date(doc.resendCooldownUntil) : new Date(Date.now() + 60 * 1000),
+      attemptCount: doc.attemptCount || 0,
+      maxAttempts: doc.maxAttempts || 3,
+      isUsed: doc.isUsed || false,
+      isLocked: doc.isLocked || false,
+      isVerified: doc.isVerified || false,
+      verifiedAt: doc.verifiedAt ? new Date(doc.verifiedAt) : null,
+      createdAt: doc.createdAt ? new Date(doc.createdAt) : new Date(),
+      updatedAt: doc.updatedAt ? new Date(doc.updatedAt) : new Date()
+    };
+    db.attachLanguageOtpMethods(record);
+    db.loginOtps.push(record);
+    db.saveToDisk();
+    return record;
+  };
+
+  LoginOTP.findOne = function (query = {}) {
+    const exec = async () => {
+      const found = db.loginOtps.filter((item) => {
+        if (query._id && item._id.toString() !== query._id.toString()) return false;
+        if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+        if (query.attemptId && item.attemptId !== query.attemptId) return false;
+        if (query.action && item.action !== query.action) return false;
+        if (query.isUsed !== undefined && item.isUsed !== query.isUsed) return false;
+        if (query.isLocked !== undefined && item.isLocked !== query.isLocked) return false;
+        if (query.isVerified !== undefined && item.isVerified !== query.isVerified) return false;
+        if (query.resendCooldownUntil && query.resendCooldownUntil.$gt) {
+          if (!item.resendCooldownUntil || new Date(item.resendCooldownUntil) <= query.resendCooldownUntil.$gt) return false;
+        }
+        return true;
+      });
+      return found.length ? found[found.length - 1] : null;
+    };
+    return {
+      exec,
+      sort: () => ({ exec, then: (resolve, reject) => exec().then(resolve, reject) }),
+      then: (resolve, reject) => exec().then(resolve, reject)
+    };
+  };
+
+  LoginOTP.findByIdAndUpdate = async function (id, update) {
+    const record = db.loginOtps.find((item) => item._id.toString() === id.toString());
+    if (record) {
+      Object.assign(record, update);
+      record.updatedAt = new Date();
+      db.saveToDisk();
+    }
+    return record;
+  };
+
+  LoginOTP.updateMany = async function (filter = {}, update = {}) {
+    let count = 0;
+    for (const item of db.loginOtps) {
+      let match = true;
+      if (filter.userId && item.userId.toString() !== filter.userId.toString()) match = false;
+      if (filter.attemptId && item.attemptId !== filter.attemptId) match = false;
+      if (filter.isUsed !== undefined && item.isUsed !== filter.isUsed) match = false;
+      if (match) {
+        Object.assign(item, update);
+        item.updatedAt = new Date();
+        count++;
+      }
+    }
+    db.saveToDisk();
+    return { acknowledged: true, modifiedCount: count };
+  };
+
+  LoginOTP.deleteMany = async function (filter = {}) {
+    if (!filter || Object.keys(filter).length === 0) {
+      db.loginOtps = [];
+      db.saveToDisk();
+      return { acknowledged: true };
+    }
+    db.loginOtps = db.loginOtps.filter((o) => {
+      if (filter.userId && o.userId.toString() === filter.userId.toString()) return false;
+      return true;
+    });
+    db.saveToDisk();
+    return { acknowledged: true };
+  };
+
+  // Override TrustedDevice methods (Module 6)
+  const TrustedDevice = require('../models/TrustedDevice');
+  TrustedDevice.create = async function (doc) {
+    const record = {
+      _id: doc._id || db.generateId(),
+      userId: doc.userId,
+      deviceFingerprint: doc.deviceFingerprint,
+      deviceName: doc.deviceName || 'Unknown Device',
+      deviceType: doc.deviceType || 'Desktop',
+      browserName: doc.browserName || 'Unknown Browser',
+      browserVersion: doc.browserVersion || '',
+      osName: doc.osName || 'Unknown OS',
+      osVersion: doc.osVersion || '',
+      os: doc.os || 'Unknown OS',
+      lastIpAddress: doc.lastIpAddress || '',
+      lastLocation: doc.lastLocation || 'Unavailable',
+      verificationMethod: doc.verificationMethod || 'STANDARD_AUTH',
+      isTrusted: doc.isTrusted !== undefined ? doc.isTrusted : true,
+      trustedAt: doc.trustedAt ? new Date(doc.trustedAt) : new Date(),
+      lastUsedAt: doc.lastUsedAt ? new Date(doc.lastUsedAt) : new Date(),
+      revokedAt: doc.revokedAt ? new Date(doc.revokedAt) : null,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    };
+    db.attachLanguageOtpMethods(record);
+    db.trustedDevices.push(record);
+    db.saveToDisk();
+    return record;
+  };
+
+  TrustedDevice.findOne = function (query = {}) {
+    const exec = async () => {
+      const found = db.trustedDevices.filter((item) => {
+        if (query._id && item._id.toString() !== query._id.toString()) return false;
+        if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+        if (query.deviceFingerprint && item.deviceFingerprint !== query.deviceFingerprint) return false;
+        if (query.isTrusted !== undefined && item.isTrusted !== query.isTrusted) return false;
+        return true;
+      });
+      return found.length ? found[found.length - 1] : null;
+    };
+    return {
+      exec,
+      sort: () => ({ exec, then: (resolve, reject) => exec().then(resolve, reject) }),
+      then: (resolve, reject) => exec().then(resolve, reject)
+    };
+  };
+
+  TrustedDevice.findById = function (id) {
+    const exec = async () => {
+      if (!id) return null;
+      return db.trustedDevices.find((item) => item._id.toString() === id.toString()) || null;
+    };
+    return {
+      exec,
+      then: (resolve, reject) => exec().then(resolve, reject)
+    };
+  };
+
+  TrustedDevice.find = function (query = {}) {
+    const getItems = async () => {
+      return db.trustedDevices.filter((item) => {
+        if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+        if (query.isTrusted !== undefined && item.isTrusted !== query.isTrusted) return false;
+        return true;
+      });
+    };
+    return makeChainableQuery(getItems);
+  };
+
+  TrustedDevice.findByIdAndUpdate = async function (id, update) {
+    const record = db.trustedDevices.find((item) => item._id.toString() === id.toString());
+    if (record) {
+      Object.assign(record, update);
+      record.updatedAt = new Date();
+      db.saveToDisk();
+    }
+    return record;
+  };
+
+  TrustedDevice.deleteMany = async function (filter = {}) {
+    if (!filter || Object.keys(filter).length === 0) {
+      db.trustedDevices = [];
+      db.saveToDisk();
+      return { acknowledged: true };
+    }
+    db.trustedDevices = db.trustedDevices.filter((d) => {
+      if (filter.userId && d.userId.toString() === filter.userId.toString()) return false;
+      return true;
+    });
+    db.saveToDisk();
+    return { acknowledged: true };
+  };
+
+  // Override UserSession methods (Module 6)
+  const UserSession = require('../models/UserSession');
+  UserSession.create = async function (doc) {
+    const record = {
+      _id: doc._id || db.generateId(),
+      userId: doc.userId,
+      trustedDeviceId: doc.trustedDeviceId || null,
+      deviceFingerprint: doc.deviceFingerprint || '',
+      deviceName: doc.deviceName || 'Unknown Device',
+      deviceType: doc.deviceType || 'Desktop',
+      browserName: doc.browserName || 'Unknown Browser',
+      browserVersion: doc.browserVersion || '',
+      os: doc.os || 'Unknown OS',
+      ipAddress: doc.ipAddress || '',
+      location: doc.location || 'Unavailable',
+      loginMethod: doc.loginMethod || 'STANDARD',
+      isActive: doc.isActive !== undefined ? doc.isActive : true,
+      revokedAt: doc.revokedAt ? new Date(doc.revokedAt) : null,
+      revokedReason: doc.revokedReason || '',
+      lastActiveAt: doc.lastActiveAt ? new Date(doc.lastActiveAt) : new Date(),
+      expiresAt: doc.expiresAt ? new Date(doc.expiresAt) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      createdAt: new Date(),
+      updatedAt: new Date()
+    };
+    db.attachLanguageOtpMethods(record);
+    db.userSessions.push(record);
+    db.saveToDisk();
+    return record;
+  };
+
+  UserSession.findById = function (id) {
+    const exec = async () => {
+      if (!id) return null;
+      return db.userSessions.find((item) => item._id.toString() === id.toString()) || null;
+    };
+    return {
+      exec,
+      then: (resolve, reject) => exec().then(resolve, reject)
+    };
+  };
+
+  UserSession.find = function (query = {}) {
+    const getItems = async () => {
+      return db.userSessions.filter((item) => {
+        if (query.userId && item.userId.toString() !== query.userId.toString()) return false;
+        if (query.isActive !== undefined && item.isActive !== query.isActive) return false;
+        return true;
+      });
+    };
+    return makeChainableQuery(getItems);
+  };
+
+  UserSession.findByIdAndUpdate = async function (id, update) {
+    const record = db.userSessions.find((item) => item._id.toString() === id.toString());
+    if (record) {
+      Object.assign(record, update);
+      record.updatedAt = new Date();
+      db.saveToDisk();
+    }
+    return record;
+  };
+
+  UserSession.updateMany = async function (filter = {}, update = {}) {
+    let count = 0;
+    for (const item of db.userSessions) {
+      let match = true;
+      if (filter.userId && item.userId.toString() !== filter.userId.toString()) match = false;
+      if (filter.isActive !== undefined && item.isActive !== filter.isActive) match = false;
+      if (filter.$or && Array.isArray(filter.$or)) {
+        const orMatch = filter.$or.some((cond) => {
+          if (cond.trustedDeviceId && item.trustedDeviceId && item.trustedDeviceId.toString() === cond.trustedDeviceId.toString()) return true;
+          if (cond.deviceFingerprint && item.deviceFingerprint === cond.deviceFingerprint) return true;
+          return false;
+        });
+        if (!orMatch) match = false;
+      }
+      if (match) {
+        Object.assign(item, update);
+        item.updatedAt = new Date();
+        count++;
+      }
+    }
+    db.saveToDisk();
+    return { acknowledged: true, modifiedCount: count };
+  };
+
+  UserSession.deleteMany = async function (filter = {}) {
+    if (!filter || Object.keys(filter).length === 0) {
+      db.userSessions = [];
+      db.saveToDisk();
+      return { acknowledged: true };
+    }
+    db.userSessions = db.userSessions.filter((s) => {
+      if (filter.userId && s.userId.toString() === filter.userId.toString()) return false;
       return true;
     });
     db.saveToDisk();

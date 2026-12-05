@@ -1,5 +1,37 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const UserSession = require('../models/UserSession');
+
+const getJwtSecret = () => process.env.JWT_SECRET || 'vylo_development_jwt_secret_secure_key_2026';
+
+async function validateTokenSession(decoded, user) {
+  if (decoded.sid) {
+    const session = await UserSession.findById(decoded.sid);
+    if (!session) {
+      return { valid: false, reason: 'Session not found or revoked.' };
+    }
+    if (session.userId.toString() !== user._id.toString()) {
+      return { valid: false, reason: 'Session does not belong to user.' };
+    }
+    if (!session.isActive || session.revokedAt) {
+      return { valid: false, reason: 'Your session has been revoked. Please sign in again.' };
+    }
+    if (session.expiresAt && new Date(session.expiresAt) <= new Date()) {
+      return { valid: false, reason: 'Your session has expired. Please sign in again.' };
+    }
+    return { valid: true, session };
+  }
+
+  // Fallback for stateless / legacy test tokens without `sid`: honor logout-all cutoff
+  if (user.tokensValidAfter && decoded.iat) {
+    const cutoffSeconds = Math.floor(new Date(user.tokensValidAfter).getTime() / 1000);
+    if (decoded.iat <= cutoffSeconds) {
+      return { valid: false, reason: 'All sessions have been logged out. Please sign in again.' };
+    }
+  }
+
+  return { valid: true, session: null };
+}
 
 const protect = async (req, res, next) => {
   try {
@@ -16,10 +48,7 @@ const protect = async (req, res, next) => {
       });
     }
 
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET || 'vylo_development_jwt_secret_secure_key_2026'
-    );
+    const decoded = jwt.verify(token, getJwtSecret());
 
     const user = await User.findById(decoded.id);
     if (!user) {
@@ -29,7 +58,17 @@ const protect = async (req, res, next) => {
       });
     }
 
+    const sessionCheck = await validateTokenSession(decoded, user);
+    if (!sessionCheck.valid) {
+      return res.status(401).json({
+        success: false,
+        code: 'SESSION_REVOKED',
+        message: sessionCheck.reason
+      });
+    }
+
     req.user = user;
+    req.session = sessionCheck.session;
     next();
   } catch (error) {
     return res.status(401).json({
@@ -44,13 +83,14 @@ const optionalProtect = async (req, res, next) => {
     const authHeader = req.headers.authorization || req.headers.Authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.split(' ')[1];
-      const decoded = jwt.verify(
-        token,
-        process.env.JWT_SECRET || 'vylo_development_jwt_secret_secure_key_2026'
-      );
+      const decoded = jwt.verify(token, getJwtSecret());
       const user = await User.findById(decoded.id);
       if (user) {
-        req.user = user;
+        const sessionCheck = await validateTokenSession(decoded, user);
+        if (sessionCheck.valid) {
+          req.user = user;
+          req.session = sessionCheck.session;
+        }
       }
     }
   } catch (err) {

@@ -140,6 +140,32 @@ async function sendLanguageOTP({ destination, otp, languageName = 'French' }) {
 }
 
 /**
+ * Deliver Chrome login security verification OTP to user's registered email
+ */
+async function sendLoginOTP({ destination, otp, deviceName = 'Google Chrome', ipAddress = '', location = '' }) {
+  const deliveryRecord = {
+    type: 'CHROME_LOGIN_OTP',
+    channel: 'EMAIL',
+    destination,
+    otp,
+    deviceName,
+    ipAddress,
+    location,
+    dispatchedAt: new Date()
+  };
+
+  testDeliveryInbox.push(deliveryRecord);
+
+  if (process.env.NODE_ENV !== 'test') {
+    console.log(
+      `[DELIVERY SERVICE] [DEV] Chrome Login Security OTP dispatched to email (${maskDestination(destination)}) for "${deviceName}": ${otp}`
+    );
+  }
+
+  return { success: true };
+}
+
+/**
  * Get test delivery inbox (used by automated tests)
  */
 function getTestDeliveryInbox() {
@@ -159,6 +185,7 @@ module.exports = {
   sendInvoiceEmail,
   sendResumeOTP,
   sendLanguageOTP,
+  sendLoginOTP,
   getTestDeliveryInbox,
   clearTestDeliveryInbox,
   maskDestination

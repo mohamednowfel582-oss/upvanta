@@ -1,14 +1,27 @@
-const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
+const LoginOTP = require('../models/LoginOTP');
+const UserSession = require('../models/UserSession');
+const { extractClientInfo, computeDeviceFingerprint } = require('../utils/deviceDetector');
+const { checkMobileLoginWindow, resolveRequestCheckDate } = require('../utils/timeWindow');
+const { generateSecureOTP, hashOTP } = require('../utils/cryptoUtils');
+const { sendLoginOTP, maskDestination } = require('../services/deliveryService');
+const {
+  recordLoginActivity,
+  completeAuthenticatedLogin,
+  sanitizeClientDeviceSummary,
+  maskIdentifier,
+  saveOrUpdateDoc
+} = require('../services/securityService');
 
-const generateToken = (id) => {
-  return jwt.sign(
-    { id },
-    process.env.JWT_SECRET || 'vylo_development_jwt_secret_secure_key_2026',
-    { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
-  );
-};
+const OTP_EXPIRY_MINUTES = parseInt(process.env.OTP_EXPIRY_MINUTES || '10', 10);
+const OTP_RESEND_COOLDOWN_SECONDS = parseInt(process.env.OTP_RESEND_COOLDOWN_SECONDS || '60', 10);
+const MAX_OTP_ATTEMPTS = parseInt(process.env.MAX_OTP_ATTEMPTS || '3', 10);
+
+function newAttemptId() {
+  return crypto.randomUUID ? crypto.randomUUID() : crypto.randomBytes(16).toString('hex');
+}
 
 // @desc    Register a new user
 // @route   POST /api/auth/register
@@ -48,11 +61,19 @@ exports.register = async (req, res) => {
       password
     });
 
-    const token = generateToken(user._id);
+    const clientInfo = extractClientInfo(req);
+    const { token, session } = await completeAuthenticatedLogin({
+      user,
+      clientInfo,
+      loginMethod: 'REGISTRATION',
+      verificationMethod: 'STANDARD_AUTH',
+      attemptId: newAttemptId()
+    });
 
     return res.status(201).json({
       success: true,
       token,
+      sessionId: session._id,
       user: {
         id: user._id,
         name: user.name,
@@ -115,23 +136,147 @@ exports.login = async (req, res) => {
       };
     }
 
+    const clientInfo = extractClientInfo(req);
+    const checkDate = resolveRequestCheckDate(req);
+    const attemptId = newAttemptId();
+
     const user = await User.findOne(query).select('+password');
     if (!user) {
+      await recordLoginActivity({
+        userId: null,
+        attemptId,
+        identifierMasked: maskIdentifier(cleanIdentifier),
+        clientInfo,
+        deviceFingerprint: '',
+        loginStatus: 'FAILED',
+        verificationStatus: 'INVALID_CREDENTIALS',
+        failureReason: 'Account not found'
+      });
       return res.status(401).json({
         success: false,
         message: 'Invalid credentials.'
       });
     }
 
+    const deviceFingerprint = computeDeviceFingerprint(user._id, clientInfo);
     const isMatch = await user.comparePassword(password);
     if (!isMatch) {
+      await recordLoginActivity({
+        userId: user._id,
+        attemptId,
+        identifierMasked: maskIdentifier(user.email),
+        clientInfo,
+        deviceFingerprint,
+        loginStatus: 'FAILED',
+        verificationStatus: 'INVALID_CREDENTIALS',
+        failureReason: 'Incorrect password'
+      });
       return res.status(401).json({
         success: false,
         message: 'Invalid credentials.'
       });
     }
 
-    const token = generateToken(user._id);
+    // Module 6 Security Rule 3: Mobile logins strictly restricted to 10:00 AM - 1:00 PM IST (Asia/Kolkata)
+    if (clientInfo.deviceType === 'Mobile') {
+      const mobileWindow = checkMobileLoginWindow(checkDate);
+      if (!mobileWindow.isAllowed) {
+        await recordLoginActivity({
+          userId: user._id,
+          attemptId,
+          identifierMasked: maskIdentifier(user.email),
+          clientInfo,
+          deviceFingerprint,
+          loginStatus: 'BLOCKED',
+          verificationStatus: 'BLOCKED_TIME_WINDOW',
+          failureReason: mobileWindow.message
+        });
+
+        return res.status(403).json({
+          success: false,
+          code: 'MOBILE_TIME_RESTRICTED',
+          message: mobileWindow.message,
+          timezone: mobileWindow.timezone,
+          currentISTTime: mobileWindow.currentISTTime,
+          permittedWindow: mobileWindow.permittedWindow
+        });
+      }
+    }
+
+    // Module 6 Security Rule 2: Chrome browser logins require email OTP verification before session issuance
+    if (clientInfo.isChrome) {
+      if (!user.email) {
+        return res.status(400).json({
+          success: false,
+          message: 'A registered email address is required for Chrome verification.'
+        });
+      }
+
+      const now = new Date();
+      const activity = await recordLoginActivity({
+        userId: user._id,
+        attemptId,
+        identifierMasked: maskIdentifier(user.email),
+        clientInfo,
+        deviceFingerprint,
+        loginStatus: 'BLOCKED',
+        verificationStatus: 'OTP_PENDING',
+        loginAt: now
+      });
+
+      const rawOTP = generateSecureOTP(6);
+      const otpHash = hashOTP(rawOTP);
+      const expiresAt = new Date(now.getTime() + OTP_EXPIRY_MINUTES * 60 * 1000);
+      const resendCooldownUntil = new Date(now.getTime() + OTP_RESEND_COOLDOWN_SECONDS * 1000);
+
+      await LoginOTP.create({
+        userId: user._id,
+        attemptId,
+        loginActivityId: activity ? activity._id : null,
+        action: 'CHROME_LOGIN_OTP',
+        email: user.email.toLowerCase(),
+        deviceFingerprint,
+        ipAddress: clientInfo.ipAddress,
+        otpHash,
+        expiresAt,
+        resendCooldownUntil,
+        attemptCount: 0,
+        maxAttempts: MAX_OTP_ATTEMPTS,
+        isUsed: false,
+        isLocked: false,
+        isVerified: false
+      });
+
+      await sendLoginOTP({
+        destination: user.email,
+        otp: rawOTP,
+        deviceName: clientInfo.deviceName,
+        ipAddress: clientInfo.ipAddress,
+        location: clientInfo.location?.label
+      });
+
+      return res.status(200).json({
+        success: true,
+        requiresOTP: true,
+        otpRequired: true,
+        code: 'CHROME_OTP_REQUIRED',
+        attemptId,
+        destination: maskDestination(user.email),
+        expiresAt,
+        cooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+        deviceInfo: sanitizeClientDeviceSummary(clientInfo),
+        message: 'Google Chrome login detected. Please verify the 6-digit OTP sent to your registered email.'
+      });
+    }
+
+    // Standard authenticated login (Non-Chrome Desktop, Tablet, or Mobile within IST window)
+    const { token, session, trustedDevice } = await completeAuthenticatedLogin({
+      user,
+      clientInfo,
+      loginMethod: 'STANDARD',
+      verificationMethod: 'STANDARD_AUTH',
+      attemptId
+    });
 
     return res.status(200).json({
       success: true,
@@ -148,6 +293,17 @@ exports.login = async (req, res) => {
         avatar: user.avatar,
         preferredLanguage: user.preferredLanguage || 'en',
         mustChangePassword: user.mustChangePassword
+      },
+      session: {
+        id: session._id,
+        deviceName: session.deviceName,
+        deviceType: session.deviceType,
+        expiresAt: session.expiresAt
+      },
+      trustedDevice: {
+        id: trustedDevice._id,
+        deviceName: trustedDevice.deviceName,
+        isTrusted: trustedDevice.isTrusted
       }
     });
   } catch (error) {
@@ -155,6 +311,30 @@ exports.login = async (req, res) => {
       success: false,
       message: 'Login failed.',
       error: error.message
+    });
+  }
+};
+
+// @desc    Logout current session server-side
+// @route   POST /api/auth/logout
+exports.logout = async (req, res) => {
+  try {
+    const now = new Date();
+    if (req.session) {
+      await saveOrUpdateDoc(UserSession, req.session, {
+        isActive: false,
+        revokedAt: now,
+        revokedReason: 'USER_LOGOUT'
+      });
+    }
+    return res.status(200).json({
+      success: true,
+      message: 'Logged out successfully.'
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: 'Logout failed.'
     });
   }
 };

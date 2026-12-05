@@ -8,6 +8,7 @@ const publicSpaceRoutes = require('./routes/publicSpaceRoutes');
 const subscriptionRoutes = require('./routes/subscriptionRoutes');
 const resumeRoutes = require('./routes/resumeRoutes');
 const languageRoutes = require('./routes/languageRoutes');
+const securityRoutes = require('./routes/securityRoutes');
 
 const app = express();
 
@@ -27,6 +28,7 @@ app.use('/api/public-space', publicSpaceRoutes);
 app.use('/api/subscriptions', subscriptionRoutes);
 app.use('/api/resumes', resumeRoutes);
 app.use('/api/languages', languageRoutes);
+app.use('/api/security', securityRoutes);
 
 // Serve Frontend in Production / Bundled mode
 const path = require('path');

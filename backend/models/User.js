@@ -76,6 +76,11 @@ const userSchema = new mongoose.Schema(
       type: String,
       enum: ['en', 'es', 'hi', 'pt', 'zh', 'fr'],
       default: 'en'
+    },
+    // Module 6 requirement: Server-side cutoff timestamp when logging out of all devices
+    tokensValidAfter: {
+      type: Date,
+      default: null
     }
   },
   { timestamps: true }
