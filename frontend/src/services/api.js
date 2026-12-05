@@ -29,6 +29,31 @@ async function request(endpoint, options = {}) {
     error.status = response.status;
     error.code = data.code;
     error.data = data;
+
+    // Notify AuthContext immediately when an active server session has been revoked or expired
+    const isAuthChallengeEndpoint =
+      endpoint.startsWith('/auth/login') ||
+      endpoint.startsWith('/auth/register') ||
+      endpoint.startsWith('/auth/forgot-password') ||
+      endpoint.startsWith('/auth/chrome-otp') ||
+      endpoint.startsWith('/security/chrome-otp');
+
+    if (
+      response.status === 401 &&
+      !isAuthChallengeEndpoint &&
+      (data.code === 'SESSION_REVOKED' || localStorage.getItem('vylo_token')) &&
+      typeof window !== 'undefined'
+    ) {
+      window.dispatchEvent(
+        new CustomEvent('vylo:session-revoked', {
+          detail: {
+            code: data.code || 'UNAUTHORIZED',
+            message: data.message || 'Your session has been revoked or expired. Please sign in again.'
+          }
+        })
+      );
+    }
+
     throw error;
   }
 
@@ -66,6 +91,11 @@ export const authAPI = {
 
   getMe: () => request('/auth/me'),
   getProfile: () => request('/auth/me'),
+  logout: () =>
+    request('/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({})
+    }),
 
   changePassword: (currentPasswordOrObj, newPassword) => {
     let payload;
@@ -485,4 +515,42 @@ export const languageAPI = {
       body: JSON.stringify({ otp })
     }),
   getHistory: () => request('/languages/history')
+};
+
+// Module 6: Login Activity, Chrome OTP, Trusted Devices & Session Security APIs
+export const securityAPI = {
+  requestChromeOTP: (payload) =>
+    request('/security/chrome-otp/request', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  verifyChromeOTP: ({ attemptId, otp }) =>
+    request('/security/chrome-otp/verify', {
+      method: 'POST',
+      body: JSON.stringify({ attemptId, otp })
+    }),
+  getLoginActivity: ({ limit = 50, status } = {}) => {
+    const params = new URLSearchParams();
+    if (limit) params.set('limit', String(limit));
+    if (status && status !== 'ALL') params.set('status', status);
+    const qs = params.toString();
+    return request(`/security/login-activity${qs ? `?${qs}` : ''}`);
+  },
+  getCurrentDevice: () => request('/security/devices/current'),
+  getTrustedDevices: (includeRevoked = false) =>
+    request(`/security/devices/trusted${includeRevoked ? '?includeRevoked=true' : ''}`),
+  revokeTrustedDevice: (deviceId) =>
+    request(`/security/devices/trusted/${encodeURIComponent(deviceId)}`, {
+      method: 'DELETE'
+    }),
+  getActiveSessions: () => request('/security/sessions'),
+  revokeSession: (sessionId) =>
+    request(`/security/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE'
+    }),
+  logoutAllDevices: () =>
+    request('/security/sessions/logout-all', {
+      method: 'POST',
+      body: JSON.stringify({})
+    })
 };

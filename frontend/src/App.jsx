@@ -9,6 +9,7 @@ import { Register } from './pages/Register';
 import { ForgotPassword } from './pages/ForgotPassword';
 import { ChangePassword } from './pages/ChangePassword';
 import { AccountSecurity } from './pages/AccountSecurity';
+import { LoginActivity } from './pages/LoginActivity';
 import { PublicSpace } from './pages/PublicSpace';
 import { Subscriptions } from './pages/Subscriptions';
 import { ResumeBuilder } from './pages/ResumeBuilder';
@@ -53,6 +54,8 @@ export function App() {
                 <Route path="/forgot-password" element={<ForgotPassword />} />
                 <Route path="/change-password" element={<ChangePassword />} />
                 <Route path="/account" element={<AccountSecurity />} />
+                <Route path="/security" element={<AccountSecurity />} />
+                <Route path="/login-activity" element={<LoginActivity />} />
                 <Route path="*" element={<Home />} />
               </Routes>
             </main>

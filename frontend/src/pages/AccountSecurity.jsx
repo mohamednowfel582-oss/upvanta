@@ -10,7 +10,8 @@ import {
   RefreshCw,
   AlertTriangle,
   CheckCircle2,
-  User
+  User,
+  Activity
 } from 'lucide-react';
 import { Link, useNavigate } from '../Router';
 import { useAuth } from '../context/AuthContext';
@@ -19,9 +20,11 @@ import { authAPI } from '../services/api';
 import { Alert } from '../components/Alert';
 import { LanguageSelector } from '../components/LanguageSelector';
 import { LanguageHistory } from '../components/LanguageHistory';
+import { DeviceSecuritySection } from '../components/security/DeviceSecuritySection';
+import { LoginActivitySection } from '../components/security/LoginActivitySection';
 
 export const AccountSecurity = () => {
-  const { user, isAuthenticated, mustChangePassword } = useAuth();
+  const { user, isAuthenticated, loading: authLoading, mustChangePassword } = useAuth();
   const { t, language } = useLanguage();
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -37,6 +40,7 @@ export const AccountSecurity = () => {
         setHistory(res.history);
       }
     } catch (err) {
+      if (err.status === 401 || err.code === 'SESSION_REVOKED') return;
       setError(err.message || t('common.somethingWentWrong'));
     } finally {
       setLoading(false);
@@ -44,12 +48,13 @@ export const AccountSecurity = () => {
   };
 
   useEffect(() => {
+    if (authLoading) return;
     if (!isAuthenticated) {
       navigate('/login');
       return;
     }
     fetchHistory();
-  }, [isAuthenticated]);
+  }, [authLoading, isAuthenticated]);
 
   const formatDate = (isoString) => {
     if (!isoString) return t('common.na');
@@ -95,10 +100,16 @@ export const AccountSecurity = () => {
           </p>
         </div>
 
-        <Link to="/change-password" className="btn-secondary">
-          <KeyRound size={16} />
-          <span>{t('security.changePasswordBtn')}</span>
-        </Link>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <Link to="/login-activity" className="btn-outline">
+            <Activity size={16} color="#3ea6ff" />
+            <span>{t('deviceSecurity.viewLoginActivity')}</span>
+          </Link>
+          <Link to="/change-password" className="btn-secondary">
+            <KeyRound size={16} />
+            <span>{t('security.changePasswordBtn')}</span>
+          </Link>
+        </div>
       </div>
 
       {mustChangePassword && (
@@ -171,6 +182,12 @@ export const AccountSecurity = () => {
           </div>
         </div>
       </div>
+
+      {/* Module 6: Current Device, Policy, Trusted Devices & Active Sessions */}
+      <DeviceSecuritySection />
+
+      {/* Module 6: Login Activity Preview */}
+      <LoginActivitySection limit={10} />
 
       {/* Module 5: Language Preferences Card */}
       <div

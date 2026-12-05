@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
-import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2, Play } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2, Play, Clock } from 'lucide-react';
 import { Link, useNavigate } from '../Router';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { authAPI } from '../services/api';
 import { Alert } from '../components/Alert';
+import { ChromeOTPModal } from '../components/ChromeOTPModal';
 
 export const Login = () => {
   const [identifier, setIdentifier] = useState('');
@@ -13,15 +14,36 @@ export const Login = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+  const [mobileRestriction, setMobileRestriction] = useState(null);
+  const [chromeChallenge, setChromeChallenge] = useState(null);
 
-  const { login } = useAuth();
+  const { login, completeChromeLogin, sessionNotice, clearSessionNotice } = useAuth();
   const { t } = useLanguage();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (sessionNotice) {
+      setInfo(sessionNotice);
+      clearSessionNotice();
+    }
+  }, [sessionNotice, clearSessionNotice]);
+
+  const finishAuthenticatedRedirect = (result) => {
+    if (result?.mustChangePassword) {
+      setInfo(result.message);
+      setTimeout(() => {
+        navigate('/change-password');
+      }, 600);
+    } else {
+      navigate('/');
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setInfo('');
+    setMobileRestriction(null);
 
     if (!identifier.trim()) {
       setError(t('auth.errIdentifierRequired'));
@@ -38,18 +60,33 @@ export const Login = () => {
     try {
       const result = await login(identifier.trim(), password);
 
-      if (result.mustChangePassword) {
-        setInfo(result.message);
-        setTimeout(() => {
-          navigate('/change-password');
-        }, 600);
-      } else {
-        navigate('/');
+      if (result?.requiresOTP || result?.otpRequired) {
+        setChromeChallenge(result);
+        return;
       }
+
+      finishAuthenticatedRedirect(result);
     } catch (err) {
-      setError(err.message || t('common.somethingWentWrong'));
+      if (err.code === 'MOBILE_TIME_RESTRICTED') {
+        setMobileRestriction({
+          message: err.message,
+          permittedWindow: err.data?.permittedWindow || '10:00 AM to 01:00 PM IST',
+          currentISTTime: err.data?.currentISTTime || '',
+          timezone: err.data?.timezone || 'Asia/Kolkata'
+        });
+      } else {
+        setError(err.message || t('common.somethingWentWrong'));
+      }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleChromeOtpVerified = (verifyResponse) => {
+    const authResult = completeChromeLogin(verifyResponse);
+    setChromeChallenge(null);
+    if (authResult?.success) {
+      finishAuthenticatedRedirect(authResult);
     }
   };
 
@@ -95,6 +132,31 @@ export const Login = () => {
 
         {error && <Alert type="error" message={error} onClose={() => setError('')} />}
         {info && <Alert type="info" message={info} onClose={() => setInfo('')} />}
+
+        {mobileRestriction && (
+          <div className="vylo-mobile-window-box" role="alert">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, color: '#fbbf24', marginBottom: 6 }}>
+              <Clock size={17} />
+              <span>{t('deviceSecurity.mobileRestrictedTitle')}</span>
+            </div>
+            <p style={{ margin: '0 0 8px', fontSize: '0.86rem', color: '#fef3c7', lineHeight: 1.45 }}>
+              {mobileRestriction.message}
+            </p>
+            <div style={{ fontSize: '0.8rem', color: '#fde68a', display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <div>
+                <strong>{t('deviceSecurity.mobilePermittedWindow')}</strong> {mobileRestriction.permittedWindow}
+              </div>
+              {mobileRestriction.currentISTTime && (
+                <div>
+                  <strong>{t('deviceSecurity.mobileCurrentIst')}</strong> {mobileRestriction.currentISTTime}
+                </div>
+              )}
+              <div style={{ color: 'var(--text-secondary)', marginTop: 2 }}>
+                {t('deviceSecurity.mobilePolicyNote')}
+              </div>
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit}>
           {/* Identifier Field */}
@@ -219,6 +281,14 @@ export const Login = () => {
           </div>
         )}
       </div>
+
+      {chromeChallenge && (
+        <ChromeOTPModal
+          challenge={chromeChallenge}
+          onVerified={handleChromeOtpVerified}
+          onClose={() => setChromeChallenge(null)}
+        />
+      )}
     </div>
   );
 };
