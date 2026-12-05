@@ -12,6 +12,22 @@ const securityRoutes = require('./routes/securityRoutes');
 
 const app = express();
 
+// Trusted reverse proxy configuration (default false so untrusted clients cannot spoof X-Forwarded-For)
+if (process.env.TRUST_PROXY !== undefined && process.env.TRUST_PROXY !== '') {
+  const rawTrust = String(process.env.TRUST_PROXY).trim();
+  if (rawTrust === 'true') {
+    app.set('trust proxy', true);
+  } else if (rawTrust === 'false') {
+    app.set('trust proxy', false);
+  } else if (/^\d+$/.test(rawTrust)) {
+    app.set('trust proxy', parseInt(rawTrust, 10));
+  } else {
+    app.set('trust proxy', rawTrust);
+  }
+} else {
+  app.set('trust proxy', false);
+}
+
 // Middlewares
 app.use(cors());
 app.use(express.json());

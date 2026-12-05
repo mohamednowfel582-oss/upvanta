@@ -1,19 +1,25 @@
 const crypto = require('crypto');
 
 /**
- * Normalize raw IP address (handles X-Forwarded-For and IPv6-mapped IPv4 addresses)
+ * Normalize raw IP address safely respecting Express `trust proxy` configuration.
+ * Never trusts client-supplied X-Forwarded-For / X-Real-IP headers unless Express `trust proxy` is enabled.
  */
 function extractIPAddress(req) {
   const headers = req?.headers || {};
-  const forwarded = headers['x-forwarded-for'];
+  const trustProxyEnabled = Boolean(req?.app && typeof req.app.get === 'function' && req.app.get('trust proxy'));
   let rawIp = '';
 
-  if (forwarded && typeof forwarded === 'string') {
-    rawIp = forwarded.split(',')[0].trim();
-  } else if (headers['x-real-ip']) {
-    rawIp = String(headers['x-real-ip']).trim();
+  if (trustProxyEnabled) {
+    const forwarded = headers['x-forwarded-for'];
+    if (forwarded && typeof forwarded === 'string') {
+      rawIp = forwarded.split(',')[0].trim();
+    } else if (headers['x-real-ip']) {
+      rawIp = String(headers['x-real-ip']).trim();
+    } else {
+      rawIp = req?.ip || req?.connection?.remoteAddress || req?.socket?.remoteAddress || '127.0.0.1';
+    }
   } else {
-    rawIp = req?.ip || req?.connection?.remoteAddress || req?.socket?.remoteAddress || '127.0.0.1';
+    rawIp = req?.connection?.remoteAddress || req?.socket?.remoteAddress || req?.ip || '127.0.0.1';
   }
 
   if (rawIp.startsWith('::ffff:')) {
@@ -252,18 +258,22 @@ function parseDeviceType(ua = '') {
  */
 function extractApproximateLocation(req, ipAddress) {
   const headers = req?.headers || {};
-  const city = String(headers['cf-ipcity'] || headers['x-vercel-ip-city'] || headers['x-geo-city'] || '').trim();
-  const region = String(headers['x-vercel-ip-country-region'] || headers['x-geo-region'] || '').trim();
-  const country = String(headers['cf-ipcountry'] || headers['x-vercel-ip-country'] || headers['x-geo-country'] || '').trim();
+  const trustProxyEnabled = Boolean(req?.app && typeof req.app.get === 'function' && req.app.get('trust proxy'));
 
-  const parts = [city, region, country].filter(Boolean);
-  if (parts.length > 0) {
-    return {
-      city,
-      region,
-      country,
-      label: parts.join(', ')
-    };
+  if (trustProxyEnabled) {
+    const city = String(headers['cf-ipcity'] || headers['x-vercel-ip-city'] || headers['x-geo-city'] || '').trim();
+    const region = String(headers['x-vercel-ip-country-region'] || headers['x-geo-region'] || '').trim();
+    const country = String(headers['cf-ipcountry'] || headers['x-vercel-ip-country'] || headers['x-geo-country'] || '').trim();
+
+    const parts = [city, region, country].filter(Boolean);
+    if (parts.length > 0) {
+      return {
+        city,
+        region,
+        country,
+        label: parts.join(', ')
+      };
+    }
   }
 
   if (isLocalOrPrivateIP(ipAddress)) {

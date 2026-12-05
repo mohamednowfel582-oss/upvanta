@@ -7,6 +7,7 @@ const express = require('express');
 const router = express.Router();
 
 const { protect, optionalProtect } = require('../middleware/authMiddleware');
+const { verifyOTPLimiter } = require('../middleware/rateLimiter');
 const languageController = require('../controllers/languageController');
 
 // 1. Public supported languages catalog
@@ -21,8 +22,8 @@ router.put('/preference', protect, languageController.updateLanguagePreference);
 router.post('/preference', protect, languageController.updateLanguagePreference);
 
 // 4. French OTP Security Workflow
-router.post('/french/otp/request', protect, languageController.requestFrenchOTP);
-router.post('/french/otp/verify', protect, languageController.verifyFrenchOTP);
+router.post('/french/otp/request', protect, verifyOTPLimiter, languageController.requestFrenchOTP);
+router.post('/french/otp/verify', protect, verifyOTPLimiter, languageController.verifyFrenchOTP);
 
 // 5. Auditable Language Switch History
 router.get('/history', protect, languageController.getLanguageHistory);

@@ -13,7 +13,13 @@ const DEFAULT_JWT_SECRET = 'vylo_development_jwt_secret_secure_key_2026';
 const DEFAULT_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days matching JWT_EXPIRES_IN
 
 function getJwtSecret() {
-  return process.env.JWT_SECRET || DEFAULT_JWT_SECRET;
+  if (process.env.JWT_SECRET) {
+    return process.env.JWT_SECRET;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('FATAL: JWT_SECRET environment variable must be configured in production.');
+  }
+  return DEFAULT_JWT_SECRET;
 }
 
 function computeSessionExpiresAt(fromDate = new Date()) {

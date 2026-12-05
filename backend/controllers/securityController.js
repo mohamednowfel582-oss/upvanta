@@ -3,6 +3,7 @@
  */
 
 const crypto = require('crypto');
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const LoginActivity = require('../models/LoginActivity');
 const LoginOTP = require('../models/LoginOTP');
@@ -657,6 +658,13 @@ exports.getTrustedDevices = async (req, res) => {
 exports.revokeTrustedDevice = async (req, res) => {
   try {
     const { deviceId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(deviceId)) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_DEVICE_ID',
+        message: 'Invalid trusted device identifier.'
+      });
+    }
     const device = await TrustedDevice.findById(deviceId);
 
     if (!device) {
@@ -780,6 +788,13 @@ exports.getActiveSessions = async (req, res) => {
 exports.revokeSession = async (req, res) => {
   try {
     const { sessionId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(sessionId)) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_SESSION_ID',
+        message: 'Invalid session identifier.'
+      });
+    }
     const session = await UserSession.findById(sessionId);
 
     if (!session) {

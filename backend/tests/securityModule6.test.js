@@ -69,8 +69,8 @@ function callApp(appInstance, method, url, body = null, headers = {}) {
       normalizedHeaders[k.toLowerCase()] = v;
     }
     req.headers = normalizedHeaders;
-    req.connection = { remoteAddress: normalizedHeaders['x-forwarded-for'] || '127.0.0.1' };
-    req.socket = { remoteAddress: normalizedHeaders['x-forwarded-for'] || '127.0.0.1' };
+    req.connection = { remoteAddress: headers['remoteAddress'] || '127.0.0.1' };
+    req.socket = { remoteAddress: headers['remoteAddress'] || '127.0.0.1' };
 
     const res = new EventEmitter();
     res.statusCode = 200;
@@ -182,7 +182,8 @@ async function runModule6Suite() {
     }
   });
 
-  await runTest('Desktop Login (Non-Chrome Firefox): Logs in immediately with session, trusted device, and login history', async () => {
+  await runTest('Desktop Login (Non-Chrome Firefox) + Trusted Proxy: Logs in with parsed proxy IP/geo when trust proxy is enabled', async () => {
+    app.set('trust proxy', 1);
     const res = await callApp(
       app,
       'POST',
@@ -196,6 +197,7 @@ async function runModule6Suite() {
         'x-geo-country': 'IN'
       }
     );
+    app.set('trust proxy', false);
 
     assert.strictEqual(res.status, 200);
     assert.strictEqual(res.body.success, true);
@@ -785,6 +787,66 @@ async function runModule6Suite() {
       authorization: `Bearer ${freshLogin.body.token}`
     });
     assert.strictEqual(afterSingleLogout.status, 401);
+  });
+
+  await runTest('Security Audit Hardening: Proxy spoofing blocked, expired session rejected, malformed IDs handled, prod JWT enforced', async () => {
+    // 1. Untrusted proxy (trust proxy = false): spoofed X-Forwarded-For & X-Geo-City MUST be ignored
+    app.set('trust proxy', false);
+    const spoofRes = await callApp(
+      app,
+      'POST',
+      '/api/auth/login',
+      { identifier: 'alex@vylo.com', password: 'Password123' },
+      {
+        'user-agent': FIREFOX_WIN_UA,
+        'x-forwarded-for': '8.8.8.8',
+        'x-geo-city': 'FakeCity',
+        'x-geo-country': 'XX'
+      }
+    );
+    assert.strictEqual(spoofRes.status, 200);
+    const devCurrent = await callApp(app, 'GET', '/api/security/devices/current', null, {
+      authorization: `Bearer ${spoofRes.body.token}`,
+      'user-agent': FIREFOX_WIN_UA,
+      'x-forwarded-for': '8.8.8.8',
+      'x-geo-city': 'FakeCity'
+    });
+    assert.strictEqual(devCurrent.status, 200);
+    assert.strictEqual(devCurrent.body.device.ipAddress, '127.0.0.1', 'Must ignore untrusted X-Forwarded-For');
+    assert.strictEqual(devCurrent.body.device.location.label, 'Local Network', 'Must ignore untrusted geo headers');
+
+    // 2. Malformed ObjectId guards return 400 cleanly instead of 500
+    const badDeviceRes = await callApp(app, 'DELETE', '/api/security/devices/trusted/not-a-valid-id', null, {
+      authorization: `Bearer ${spoofRes.body.token}`
+    });
+    assert.strictEqual(badDeviceRes.status, 400);
+    assert.strictEqual(badDeviceRes.body.code, 'INVALID_DEVICE_ID');
+
+    const badSessRes = await callApp(app, 'DELETE', '/api/security/sessions/not-a-valid-id', null, {
+      authorization: `Bearer ${spoofRes.body.token}`
+    });
+    assert.strictEqual(badSessRes.status, 400);
+    assert.strictEqual(badSessRes.body.code, 'INVALID_SESSION_ID');
+
+    // 3. Expired UserSession is rejected server-side with 401 SESSION_REVOKED
+    const sessDoc = await UserSession.findById(spoofRes.body.session.id);
+    sessDoc.expiresAt = new Date(Date.now() - 60 * 1000);
+    await sessDoc.save();
+    const expiredSessMe = await callApp(app, 'GET', '/api/auth/me', null, {
+      authorization: `Bearer ${spoofRes.body.token}`
+    });
+    assert.strictEqual(expiredSessMe.status, 401);
+    assert.strictEqual(expiredSessMe.body.code, 'SESSION_REVOKED');
+
+    // 4. Production mode requires JWT_SECRET (no insecure fallback)
+    const { getJwtSecret } = require('../services/securityService');
+    const prevEnv = process.env.NODE_ENV;
+    const prevSecret = process.env.JWT_SECRET;
+    process.env.NODE_ENV = 'production';
+    delete process.env.JWT_SECRET;
+    assert.throws(() => getJwtSecret(), /FATAL: JWT_SECRET/);
+    process.env.NODE_ENV = prevEnv;
+    process.env.JWT_SECRET = prevSecret;
   });
 
   console.log('\n================================================================');

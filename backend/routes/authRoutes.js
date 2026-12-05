@@ -13,11 +13,11 @@ const {
 } = require('../controllers/securityController');
 
 const { protect } = require('../middleware/authMiddleware');
-const { forgotPasswordLimiter, verifyOTPLimiter } = require('../middleware/rateLimiter');
+const { forgotPasswordLimiter, verifyOTPLimiter, loginLimiter } = require('../middleware/rateLimiter');
 
 // Standard Authentication Routes
 router.post('/register', register);
-router.post('/login', login);
+router.post('/login', loginLimiter, login);
 router.post('/logout', protect, logout);
 router.get('/me', protect, getMe);
 router.post('/change-password', protect, changePassword);

@@ -2,7 +2,15 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const UserSession = require('../models/UserSession');
 
-const getJwtSecret = () => process.env.JWT_SECRET || 'vylo_development_jwt_secret_secure_key_2026';
+const getJwtSecret = () => {
+  if (process.env.JWT_SECRET) {
+    return process.env.JWT_SECRET;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('FATAL: JWT_SECRET environment variable must be configured in production.');
+  }
+  return 'vylo_development_jwt_secret_secure_key_2026';
+};
 
 async function validateTokenSession(decoded, user) {
   if (decoded.sid) {
@@ -69,6 +77,17 @@ const protect = async (req, res, next) => {
 
     req.user = user;
     req.session = sessionCheck.session;
+
+    // Keep session lastActiveAt updated (throttled to avoid excessive DB writes)
+    if (req.session && UserSession.findByIdAndUpdate) {
+      const lastActive = req.session.lastActiveAt ? new Date(req.session.lastActiveAt).getTime() : 0;
+      if (Date.now() - lastActive > 60 * 1000) {
+        const now = new Date();
+        req.session.lastActiveAt = now;
+        UserSession.findByIdAndUpdate(req.session._id, { lastActiveAt: now }).catch(() => {});
+      }
+    }
+
     next();
   } catch (error) {
     return res.status(401).json({
