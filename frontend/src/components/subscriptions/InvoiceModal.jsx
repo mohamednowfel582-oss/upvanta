@@ -1,5 +1,6 @@
 import React from 'react';
 import { X, Printer, CheckCircle, ShieldCheck, FileText, Download } from 'lucide-react';
+import { subscriptionAPI } from '../../services/api';
 
 export const InvoiceModal = ({ invoice, onClose }) => {
   if (!invoice) return null;
@@ -8,13 +9,24 @@ export const InvoiceModal = ({ invoice, onClose }) => {
     window.print();
   };
 
-  const formattedDate = invoice.issuedAt
-    ? new Date(invoice.issuedAt).toLocaleString('en-IN', {
+  const issuedDateRaw = invoice.issuedAt || invoice.invoiceDate || invoice.paidAt;
+  const formattedDate = invoice.invoiceDateIST
+    ? invoice.invoiceDateIST
+    : issuedDateRaw
+    ? new Date(issuedDateRaw).toLocaleString('en-IN', {
         timeZone: 'Asia/Kolkata',
         dateStyle: 'medium',
         timeStyle: 'short'
       })
-    : new Date().toLocaleDateString();
+    : 'N/A';
+
+  const handleDownloadPdf = async () => {
+    try {
+      await subscriptionAPI.downloadInvoicePDF(invoice.invoiceId);
+    } catch (err) {
+      window.print();
+    }
+  };
 
   return (
     <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
@@ -30,12 +42,20 @@ export const InvoiceModal = ({ invoice, onClose }) => {
           </div>
           <div className="invoice-action-btns">
             <button
+              onClick={handleDownloadPdf}
+              className="btn-outline btn-sm"
+              title="Download official PDF invoice"
+            >
+              <Download size={15} />
+              <span>Download PDF</span>
+            </button>
+            <button
               onClick={handlePrint}
               className="btn-outline btn-sm"
-              title="Print or Save PDF"
+              title="Print invoice"
             >
               <Printer size={15} />
-              <span>Print / Save PDF</span>
+              <span>Print</span>
             </button>
             <button
               onClick={onClose}

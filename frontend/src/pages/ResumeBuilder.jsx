@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   FileText,
   Plus,
@@ -32,20 +32,30 @@ const createEmptyDraft = (user) => ({
     location: '',
     linkedin: '',
     github: '',
-    portfolio: ''
+    portfolio: '',
+    profilePhoto: '',
+    socialLinks: []
   },
+  careerObjective: '',
   summary: '',
   skills: [
     { category: 'Languages', items: ['JavaScript', 'TypeScript'] },
     { category: 'Frameworks', items: ['React', 'Node.js'] }
   ],
   experience: [],
+  internships: [],
   education: [],
   projects: [],
   certifications: [],
   achievements: [],
   languages: [{ language: 'English', proficiency: 'Fluent' }],
+  references: [],
   customSections: [],
+  customization: {
+    template: 'classic',
+    font: 'helvetica',
+    accentColor: '#1769E0'
+  },
   changeSummary: ''
 });
 
@@ -71,6 +81,7 @@ export const ResumeBuilder = () => {
   const [editorKey, setEditorKey] = useState(1);
 
   // Modals state
+  const pendingRestoredDraftRef = useRef(false);
   const [activeModal, setActiveModal] = useState(null); // 'OTP' | 'CHECKOUT' | 'INVOICE' | 'VERSION_HISTORY'
   const [modalTargetResume, setModalTargetResume] = useState(null);
   const [modalTargetVersion, setModalTargetVersion] = useState(1);
@@ -128,6 +139,10 @@ export const ResumeBuilder = () => {
       setEditorKey((k) => k + 1);
       setViewMode('EDITOR');
     } else if (routeResumeId) {
+      if (pendingRestoredDraftRef.current) {
+        pendingRestoredDraftRef.current = false;
+        return;
+      }
       const existing = resumes.find((r) => r._id === routeResumeId);
       if (existing) {
         setSelectedResume(existing);
@@ -359,6 +374,7 @@ export const ResumeBuilder = () => {
       isDefault: modalTargetResume.isDefault,
       changeSummary: `Restored from Version ${version} snapshot`
     };
+    pendingRestoredDraftRef.current = Boolean(modalTargetResume._id && pathname !== `/resumes/${modalTargetResume._id}`);
     setSelectedResume(modalTargetResume);
     setPreviewData(restoredDraft);
     setEditorKey((k) => k + 1);

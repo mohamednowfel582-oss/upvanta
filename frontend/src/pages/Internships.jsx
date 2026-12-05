@@ -104,8 +104,8 @@ export const Internships = () => {
             aria-label="Sort internships"
             style={{ width: 'auto' }}
           >
-            <option value="newest">Sort: Newest First</option>
-            <option value="stipend">Sort: Highest Stipend</option>
+            <option value="newest">{t('discovery.sortNewest')}</option>
+            <option value="stipend">{t('discovery.sortStipend')}</option>
           </select>
         </div>
       </div>
@@ -123,14 +123,14 @@ export const Internships = () => {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
             <h2 style={{ fontSize: '1rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
               <SlidersHorizontal size={16} color="#1769E0" />
-              <span>Filters</span>
+              <span>{t('discovery.filters')}</span>
             </h2>
             <button
               type="button"
               onClick={resetFilters}
               style={{ background: 'none', border: 'none', color: '#1769E0', fontSize: '0.8rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}
             >
-              <RotateCcw size={13} /> Clear
+              <RotateCcw size={13} /> {t('discovery.clearFilters')}
             </button>
           </div>
 
@@ -150,7 +150,7 @@ export const Internships = () => {
           </div>
 
           <div className="form-group">
-            <label className="form-label">Category</label>
+            <label className="form-label">{t('discovery.categoryLabel')}</label>
             <select className="upvanta-select" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
               <option value="">All Categories</option>
               <option value="Web Development">Web Development</option>
@@ -161,7 +161,7 @@ export const Internships = () => {
           </div>
 
           <div className="form-group">
-            <label className="form-label">Location</label>
+            <label className="form-label">{t('discovery.locationLabel')}</label>
             <select className="upvanta-select" value={locationFilter} onChange={(e) => setLocationFilter(e.target.value)}>
               <option value="">All Cities</option>
               <option value="Bengaluru">Bengaluru</option>
@@ -173,7 +173,7 @@ export const Internships = () => {
           </div>
 
           <div className="form-group">
-            <label className="form-label">Work Mode</label>
+            <label className="form-label">{t('discovery.modeLabel')}</label>
             <select className="upvanta-select" value={modeFilter} onChange={(e) => setModeFilter(e.target.value)}>
               <option value="">Any Mode</option>
               <option value="Work From Home">Work From Home</option>

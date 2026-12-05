@@ -256,9 +256,10 @@ export const AccountSecurity = () => {
               <tr>
                 <th>{t('security.colReqTime')}</th>
                 <th>{t('security.colStatus')}</th>
+                <th>Completion</th>
                 <th>{t('security.colMethod')}</th>
                 <th>{t('security.colIp')}</th>
-                <th>{t('security.colDevice')}</th>
+                <th>OS / {t('security.colDevice')}</th>
                 <th>{t('security.colDetails')}</th>
               </tr>
             </thead>
@@ -269,6 +270,11 @@ export const AccountSecurity = () => {
                     {formatDate(record.requestTimestamp)}
                   </td>
                   <td>{getStatusBadge(record.verificationStatus)}</td>
+                  <td>
+                    <span className={`badge ${record.completionStatus === 'COMPLETED' ? 'badge-verified' : 'badge-neutral'}`} style={{ fontSize: '0.74rem' }}>
+                      {record.completionStatus || record.verificationStatus}
+                    </span>
+                  </td>
                   <td>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       {record.resetMethod === 'EMAIL' ? (
@@ -285,7 +291,7 @@ export const AccountSecurity = () => {
                   <td>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <Laptop size={14} color="var(--text-muted)" />
-                      <span>{record.browser || 'Browser'} on {record.device || 'Desktop'}</span>
+                      <span>{record.browser || 'Browser'} • {record.os || 'OS'} ({record.device || 'Desktop'})</span>
                     </div>
                   </td>
                   <td style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', maxWidth: 260 }}>

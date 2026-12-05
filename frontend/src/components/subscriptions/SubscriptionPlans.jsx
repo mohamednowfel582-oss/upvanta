@@ -18,12 +18,14 @@ export const SubscriptionPlans = ({
   plans = [],
   currentPlan = 'FREE',
   onInitiateUpgrade,
+  onDowngradePlan,
   isPaymentWindowOpen = true
 }) => {
   const { t } = useLanguage();
   const [selectedPlanId, setSelectedPlanId] = useState(null);
   const [creatingOrderFor, setCreatingOrderFor] = useState(null);
   const [orderError, setOrderError] = useState(null);
+  const PLAN_RANK = { FREE: 0, BRONZE: 1, SILVER: 2, GOLD: 3 };
 
   const fallbackPlans = [
     {
@@ -87,8 +89,7 @@ export const SubscriptionPlans = ({
   const displayPlans = plans && plans.length > 0 ? plans : fallbackPlans;
 
   const handleUpgradeClick = async (plan) => {
-    if (plan.id === currentPlan) return;
-    if (plan.price === 0) return; // Free cannot be purchased
+    if (plan.price === 0) return; // Free cannot be purchased; use downgrade button
 
     try {
       setCreatingOrderFor(plan.id);
@@ -203,12 +204,42 @@ export const SubscriptionPlans = ({
               {/* Action Button */}
               <div className="plan-card-footer">
                 {isCurrent ? (
-                  <button disabled className="btn-plan btn-current">
-                    {t('subscriptions.currentPlanBtn')}
-                  </button>
+                  isFree ? (
+                    <button disabled className="btn-plan btn-current">
+                      {t('subscriptions.currentPlanBtn')}
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => handleUpgradeClick(plan)}
+                      disabled={isProcessing}
+                      className="btn-plan btn-plan-primary"
+                    >
+                      {isProcessing ? 'Renewing...' : `Renew ${plan.name} (₹${plan.price})`}
+                    </button>
+                  )
                 ) : isFree ? (
-                  <button disabled className="btn-plan btn-disabled">
-                    {t('subscriptions.freeTierBtn')}
+                  (PLAN_RANK[currentPlan] || 0) > 0 && onDowngradePlan ? (
+                    <button
+                      onClick={() => onDowngradePlan('FREE')}
+                      disabled={isProcessing}
+                      className="btn-plan btn-outline"
+                      style={{ justifyContent: 'center' }}
+                    >
+                      Downgrade to Free
+                    </button>
+                  ) : (
+                    <button disabled className="btn-plan btn-disabled">
+                      {t('subscriptions.freeTierBtn')}
+                    </button>
+                  )
+                ) : (PLAN_RANK[plan.id] || 0) < (PLAN_RANK[currentPlan] || 0) && onDowngradePlan ? (
+                  <button
+                    onClick={() => onDowngradePlan(plan.id)}
+                    disabled={isProcessing}
+                    className="btn-plan btn-outline"
+                    style={{ justifyContent: 'center' }}
+                  >
+                    Downgrade to {plan.name}
                   </button>
                 ) : (
                   <button
@@ -228,7 +259,7 @@ export const SubscriptionPlans = ({
                         <span>Generating Order...</span>
                       </>
                     ) : (
-                      <span>Upgrade to {plan.name} (₹{plan.price})</span>
+                      <span>{t('subscriptions.upgradeToPlanBtn', { plan: plan.name })} (₹{plan.price})</span>
                     )}
                   </button>
                 )}

@@ -137,6 +137,8 @@ export const LanguageHistory = () => {
                 <th>{t('language.colTimestamp')}</th>
                 <th>{t('language.colPrevious')}</th>
                 <th>{t('language.colNew')}</th>
+                <th>IP Address</th>
+                <th>Browser / Device</th>
                 <th>{t('language.colStatus')}</th>
               </tr>
             </thead>
@@ -148,6 +150,12 @@ export const LanguageHistory = () => {
                   </td>
                   <td>{renderLanguageLabel(entry.previousLanguage)}</td>
                   <td>{renderLanguageLabel(entry.newLanguage)}</td>
+                  <td style={{ fontFamily: 'monospace', fontSize: '0.84rem' }}>
+                    {entry.ipAddress || '—'}
+                  </td>
+                  <td style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                    {entry.browser || 'Browser'} {entry.device ? `(${entry.device})` : ''}
+                  </td>
                   <td>{renderStatusBadge(entry.verificationStatus)}</td>
                 </tr>
               ))}

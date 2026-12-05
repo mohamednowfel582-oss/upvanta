@@ -178,22 +178,38 @@ export const ResumeHistory = ({ onDownloadPDF }) => {
                       {new Date(item.paymentTime || item.createdAt).toLocaleDateString()}
                     </td>
                     <td>
-                      <span style={{ fontSize: '0.82rem', color: isSuccess ? '#818cf8' : 'var(--text-muted)' }}>
+                      <span style={{ fontSize: '0.82rem', color: isSuccess ? '#1769E0' : 'var(--text-muted)' }}>
                         {item.pdfDownloadCount || 0} times
                       </span>
+                      {Array.isArray(item.downloadHistory) && item.downloadHistory.length > 0 && (
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                          Last: {new Date(item.downloadHistory[item.downloadHistory.length - 1].downloadedAt).toLocaleString()}
+                        </div>
+                      )}
                     </td>
                     <td>
                       {isSuccess ? (
-                        <button
-                          className="btn-outline"
-                          onClick={() => handleDownload(item)}
-                          disabled={isDownloading}
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.78rem', padding: '5px 10px', color: '#4ade80', borderColor: 'rgba(43, 166, 64, 0.4)' }}
-                          title="Re-download PDF without additional charge"
-                        >
-                          <Download size={13} />
-                          <span>{isDownloading ? 'Downloading...' : 'Download PDF'}</span>
-                        </button>
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                          <button
+                            className="btn-outline"
+                            onClick={() => handleDownload(item)}
+                            disabled={isDownloading}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.78rem', padding: '5px 10px', color: '#15803D', borderColor: 'rgba(22, 163, 106, 0.35)' }}
+                            title="Re-download PDF without additional charge"
+                          >
+                            <Download size={13} />
+                            <span>{isDownloading ? 'Downloading...' : 'Resume PDF'}</span>
+                          </button>
+                          <button
+                            className="btn-outline"
+                            onClick={() => resumeAPI.downloadInvoicePDF(item.id, item.invoiceNumber)}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.78rem', padding: '5px 10px' }}
+                            title="Download PDF invoice receipt"
+                          >
+                            <FileText size={13} />
+                            <span>Invoice PDF</span>
+                          </button>
+                        </div>
                       ) : (
                         <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                           {item.failureReason || 'N/A'}

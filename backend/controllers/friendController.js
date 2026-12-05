@@ -60,6 +60,16 @@ exports.sendFriendRequest = async (req, res) => {
       existing.status = 'PENDING';
       existing.updatedAt = new Date();
       await existing.save?.();
+
+      await Notification.create({
+        recipient: recipientId,
+        sender: requesterId,
+        type: 'FRIEND_REQUEST',
+        entityId: existing._id,
+        entityModel: 'Friendship',
+        message: `${req.user.name || 'Someone'} sent you a friend request.`
+      });
+
       return res.status(200).json({
         success: true,
         message: 'Friend request sent.',
@@ -512,6 +522,46 @@ exports.getFriendRequests = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve friend requests.'
+    });
+  }
+};
+
+/**
+ * 10. Get Blocked Users List
+ * @route GET /api/public-space/friends/blocked
+ */
+exports.getBlockedUsers = async (req, res) => {
+  try {
+    const blockedRecords = await Friendship.find({
+      requester: req.user._id,
+      status: 'BLOCKED'
+    });
+
+    const blockedUsers = [];
+    for (const rec of blockedRecords) {
+      const target = await User.findById(rec.recipient);
+      if (target) {
+        blockedUsers.push({
+          _id: target._id,
+          id: target._id,
+          name: target.name,
+          channelName: target.channelName,
+          avatar: target.avatar,
+          blockedAt: rec.updatedAt || rec.createdAt
+        });
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      count: blockedUsers.length,
+      blockedUsers
+    });
+  } catch (error) {
+    console.error('Error fetching blocked users:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to retrieve blocked users.'
     });
   }
 };

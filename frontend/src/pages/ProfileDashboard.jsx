@@ -18,7 +18,7 @@ import {
 import { Link, useNavigate } from '../Router';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
-import { resumeAPI, subscriptionAPI } from '../services/api';
+import { resumeAPI, subscriptionAPI, securityAPI } from '../services/api';
 import {
   DEMO_OPPORTUNITIES,
   getSavedOpportunityIds,
@@ -34,6 +34,12 @@ export const ProfileDashboard = () => {
   const [resumes, setResumes] = useState([]);
   const [applications, setApplications] = useState([]);
   const [subscription, setSubscription] = useState(null);
+  const [securitySummary, setSecuritySummary] = useState({
+    currentDevice: null,
+    sessionsCount: 0,
+    trustedCount: 0,
+    lastActivity: null
+  });
   const [savedIds, setSavedIds] = useState(() => getSavedOpportunityIds(user?.id));
   const [loading, setLoading] = useState(true);
 
@@ -48,15 +54,25 @@ export const ProfileDashboard = () => {
     const loadAll = async () => {
       setLoading(true);
       try {
-        const [resumesRes, appsRes, subRes] = await Promise.all([
+        const [resumesRes, appsRes, subRes, devRes, sessRes, trustedRes, actRes] = await Promise.all([
           resumeAPI.getResumes().catch(() => ({ resumes: [] })),
           subscriptionAPI.getMyApplications().catch(() => ({ applications: [] })),
-          subscriptionAPI.getMySubscription().catch(() => ({ subscription: null }))
+          subscriptionAPI.getMySubscription().catch(() => ({ subscription: null })),
+          securityAPI.getCurrentDevice().catch(() => null),
+          securityAPI.getActiveSessions().catch(() => ({ sessions: [] })),
+          securityAPI.getTrustedDevices(false).catch(() => ({ devices: [] })),
+          securityAPI.getLoginActivity({ limit: 3 }).catch(() => ({ activities: [] }))
         ]);
         if (cancelled) return;
         setResumes(Array.isArray(resumesRes?.resumes) ? resumesRes.resumes : []);
         setApplications(Array.isArray(appsRes?.applications) ? appsRes.applications : []);
         setSubscription(subRes?.subscription || null);
+        setSecuritySummary({
+          currentDevice: devRes?.device || null,
+          sessionsCount: (sessRes?.sessions || []).length,
+          trustedCount: (trustedRes?.devices || []).length,
+          lastActivity: (actRes?.activities || [])[0] || null
+        });
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -88,13 +104,13 @@ export const ProfileDashboard = () => {
       { label: 'Personal Information', done: Boolean(user?.name && user?.email) },
       { label: 'Education', done: education.length > 0 },
       { label: 'Skills', done: skillsList.length > 0 },
-      { label: 'Experience', done: experience.length > 0 },
-      { label: 'Resume Saved', done: resumes.length > 0 },
-      { label: 'Language & Security Setup', done: Boolean(language) }
+      { label: 'Experience / Internships', done: experience.length > 0 || (Array.isArray(primaryResume?.internships) && primaryResume.internships.length > 0) },
+      { label: 'ATS Resume Saved', done: resumes.length > 0 },
+      { label: 'Trusted Device Verified', done: securitySummary.trustedCount > 0 }
     ];
     const pct = Math.round((checks.filter((c) => c.done).length / checks.length) * 100);
     return { education, skillsList, experience, checks, pct };
-  }, [primaryResume, user, resumes.length, language]);
+  }, [primaryResume, user, resumes.length, securitySummary.trustedCount]);
 
   const savedOpportunities = useMemo(
     () => DEMO_OPPORTUNITIES.filter((opp) => savedIds.includes(opp.id)),
@@ -122,17 +138,17 @@ export const ProfileDashboard = () => {
         <div>
           <h1 style={{ fontSize: '1.75rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 10 }}>
             <User size={26} color="#1769E0" />
-            <span>{t('nav.myProfile')} & Career Dashboard</span>
+            <span>{t('nav.myProfile')} — {t('discovery.careerDashboardTitle')}</span>
           </h1>
           <p style={{ color: 'var(--text-secondary)', marginTop: 4 }}>
-            Unified view of your profile readiness, ATS resumes, applications, saved opportunities, and plan status.
+            {t('discovery.careerDashboardSub')}
           </p>
         </div>
 
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <Link to="/resumes" className="btn-secondary">
             <FileText size={16} />
-            <span>Open Resume Builder</span>
+            <span>{t('discovery.openResumeBuilder')}</span>
           </Link>
           <Link to="/account" className="btn-outline">
             <ShieldCheck size={16} color="#16A36A" />
@@ -156,16 +172,16 @@ export const ProfileDashboard = () => {
                 <div>
                   <h2 className="vylo-sec-title">
                     <User size={20} color="#1769E0" />
-                    <span>Student Profile Details</span>
+                    <span>{t('discovery.studentProfileDetails')}</span>
                   </h2>
                   <p className="vylo-sec-subtitle">
                     {primaryResume
-                      ? `Synced from your active resume: "${primaryResume.title}" (v${primaryResume.currentVersion || 1})`
+                      ? `Synced from your active resume: "${primaryResume.title}" (v${primaryResume.version || 1})`
                       : 'Create an ATS resume to populate your Education, Skills, and Experience sections.'}
                   </p>
                 </div>
                 <Link to="/resumes" className="btn-outline" style={{ fontSize: '0.8rem' }}>
-                  Edit in Resume Builder
+                  {t('discovery.editInResumeBuilder')}
                 </Link>
               </div>
 
@@ -235,7 +251,7 @@ export const ProfileDashboard = () => {
                 <div>
                   <h2 className="vylo-sec-title">
                     <ClipboardCheck size={20} color="#7656E8" />
-                    <span>Applied Opportunities & Status</span>
+                    <span>{t('discovery.appliedOpportunitiesTitle')}</span>
                   </h2>
                   <p className="vylo-sec-subtitle">Live applications persisted in your Module 3 subscription history.</p>
                 </div>
@@ -263,7 +279,17 @@ export const ProfileDashboard = () => {
                           <span>{new Date(appItem.submittedAt || appItem.createdAt).toLocaleDateString()}</span>
                         </div>
                       </div>
-                      <span className="badge badge-verified">{appItem.status}</span>
+                      <span
+                        className={`badge ${
+                          appItem.status === 'REJECTED'
+                            ? 'badge-error'
+                            : appItem.status === 'APPROVED'
+                            ? 'badge-verified'
+                            : 'badge-neutral'
+                        }`}
+                      >
+                        {appItem.status}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -313,7 +339,7 @@ export const ProfileDashboard = () => {
             <div className="upvanta-panel">
               <h3 className="upvanta-panel-title">
                 <CheckCircle2 size={18} color="#1769E0" />
-                <span>Profile Completion ({profileSummary.pct}%)</span>
+                <span>{t('discovery.profileCompletionLabel')} ({profileSummary.pct}%)</span>
               </h3>
               <div className="upvanta-progress-track">
                 <div className="upvanta-progress-fill" style={{ width: `${profileSummary.pct}%` }} />
@@ -334,7 +360,7 @@ export const ProfileDashboard = () => {
             <div className="upvanta-panel">
               <h3 className="upvanta-panel-title">
                 <Crown size={18} color="#F59E0B" />
-                <span>Subscription Status</span>
+                <span>{t('discovery.subscriptionStatusLabel')}</span>
               </h3>
               {subscription ? (
                 <>
@@ -358,7 +384,7 @@ export const ProfileDashboard = () => {
             <div className="upvanta-panel">
               <h3 className="upvanta-panel-title">
                 <FileText size={18} color="#7656E8" />
-                <span>Resume Shortcut</span>
+                <span>{t('discovery.resumeShortcutLabel')}</span>
               </h3>
               <p style={{ fontSize: '0.83rem', color: 'var(--text-secondary)', marginBottom: 12 }}>
                 {resumes.length > 0
@@ -372,8 +398,36 @@ export const ProfileDashboard = () => {
 
             <div className="upvanta-panel">
               <h3 className="upvanta-panel-title">
+                <ShieldCheck size={18} color="#1769E0" />
+                <span>{t('discovery.accountSecurityLabel')}</span>
+              </h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: 12 }}>
+                <div>
+                  Current Device: <strong style={{ color: 'var(--text-primary)' }}>{securitySummary.currentDevice?.browserName || 'Browser'} ({securitySummary.currentDevice?.deviceType || 'Desktop'})</strong>
+                </div>
+                <div>
+                  Active Sessions: <strong style={{ color: 'var(--text-primary)' }}>{securitySummary.sessionsCount}</strong> • Trusted Devices: <strong style={{ color: 'var(--text-primary)' }}>{securitySummary.trustedCount}</strong>
+                </div>
+                {securitySummary.lastActivity && (
+                  <div>
+                    Last Login: <strong style={{ color: 'var(--text-primary)' }}>{securitySummary.lastActivity.loginStatus}</strong> ({new Date(securitySummary.lastActivity.loginAt).toLocaleDateString()})
+                  </div>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <Link to="/account" className="btn-outline" style={{ flex: 1, justifyContent: 'center', fontSize: '0.8rem' }}>
+                  <span>Devices</span>
+                </Link>
+                <Link to="/login-activity" className="btn-outline" style={{ flex: 1, justifyContent: 'center', fontSize: '0.8rem' }}>
+                  <span>Login History</span>
+                </Link>
+              </div>
+            </div>
+
+            <div className="upvanta-panel">
+              <h3 className="upvanta-panel-title">
                 <Briefcase size={18} color="#16A36A" />
-                <span>Recommended Matches</span>
+                <span>{t('discovery.recommendedMatchesLabel')}</span>
               </h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {recommended.map((item) => (

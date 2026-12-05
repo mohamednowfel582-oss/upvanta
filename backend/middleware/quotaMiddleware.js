@@ -31,6 +31,21 @@ async function getOrCreateActiveSubscription(userId) {
       autoRenew: false
     });
   } else {
+    // Enforce expiration for paid subscriptions past currentPeriodEnd
+    if (
+      subscription.plan !== 'FREE' &&
+      subscription.status === 'ACTIVE' &&
+      subscription.currentPeriodEnd &&
+      new Date(subscription.currentPeriodEnd) < now
+    ) {
+      subscription.status = 'EXPIRED';
+      if (typeof subscription.save === 'function') {
+        await subscription.save();
+      } else if (Subscription.findByIdAndUpdate) {
+        await Subscription.findByIdAndUpdate(subscription._id, { status: 'EXPIRED' });
+      }
+    }
+
     // Calendar month reset in IST
     if (subscription.lastQuotaResetMonth !== currentISTMonth) {
       subscription.monthlyApplicationsUsed = 0;
@@ -50,6 +65,20 @@ async function getOrCreateActiveSubscription(userId) {
 }
 
 /**
+ * Resolve effective plan: cancelled or expired paid plans fall back to FREE quota
+ */
+function resolveEffectivePlan(subscription) {
+  if (
+    subscription &&
+    subscription.plan !== 'FREE' &&
+    subscription.status !== 'ACTIVE'
+  ) {
+    return getPlanById('FREE');
+  }
+  return getPlanById(subscription?.plan) || getPlanById('FREE');
+}
+
+/**
  * Middleware: Enforce Monthly Application Quota
  */
 const enforceApplicationQuota = async (req, res, next) => {
@@ -62,7 +91,7 @@ const enforceApplicationQuota = async (req, res, next) => {
     }
 
     const subscription = await getOrCreateActiveSubscription(req.user._id);
-    const plan = getPlanById(subscription.plan) || getPlanById('FREE');
+    const plan = resolveEffectivePlan(subscription);
 
     const isUnlimited = plan.monthlyLimit === Infinity || plan.isUnlimited === true;
     const used = subscription.monthlyApplicationsUsed || 0;
@@ -108,5 +137,6 @@ const enforceApplicationQuota = async (req, res, next) => {
 
 module.exports = {
   getOrCreateActiveSubscription,
+  resolveEffectivePlan,
   enforceApplicationQuota
 };

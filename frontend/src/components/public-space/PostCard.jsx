@@ -24,11 +24,14 @@ import { ReportPostModal } from './ReportPostModal';
 export const PostCard = ({
   post: initialPost,
   currentUser,
+  onPostUpdated,
+  onPostShared,
   onPostDeleted,
   onHashtagClick,
   onUserClick,
   showToast
 }) => {
+  const currentUid = (currentUser?._id || currentUser?.id)?.toString() || null;
   const [post, setPost] = useState(initialPost);
   const [isLiked, setIsLiked] = useState(Boolean(initialPost.isLiked));
   const [likesCount, setLikesCount] = useState(initialPost.likesCount || 0);
@@ -43,24 +46,27 @@ export const PostCard = ({
   const [showShareModal, setShowShareModal] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
 
+  useEffect(() => {
+    setPost(initialPost);
+  }, [initialPost]);
+
   // Synchronize initial like/save states if present
   useEffect(() => {
-    if (currentUser) {
-      const currentUserId = currentUser._id?.toString();
+    if (currentUid) {
       if (Array.isArray(post.likes)) {
-        setIsLiked(post.likes.some((id) => (id?._id || id)?.toString() === currentUserId));
+        setIsLiked(post.likes.some((id) => (id?._id || id)?.toString() === currentUid));
       }
       if (post.isSaved !== undefined) {
         setIsSaved(Boolean(post.isSaved));
-      } else if (Array.isArray(currentUser.savedPosts)) {
+      } else if (Array.isArray(currentUser?.savedPosts)) {
         setIsSaved(currentUser.savedPosts.some((id) => (id?._id || id)?.toString() === post._id?.toString()));
       }
     }
-  }, [currentUser, post.likes, post.isSaved, post._id]);
+  }, [currentUid, currentUser, post.likes, post.isSaved, post._id]);
 
   const author = post.authorDetails || (typeof post.author === 'object' && post.author.name ? post.author : {});
   const authorId = (post.author?._id || post.author || author._id || author)?.toString();
-  const isAuthor = currentUser && authorId === currentUser._id?.toString();
+  const isAuthor = currentUid && authorId === currentUid;
   const authorName = author.name || (isAuthor ? (currentUser.fullName || currentUser.name) : 'Community Member');
   const authorChannel = author.channelName || `@creator_${authorId?.slice(-4) || 'user'}`;
 
@@ -166,14 +172,28 @@ export const PostCard = ({
         );
       }
       if (trimmed.startsWith('@')) {
-        const username = trimmed.slice(1);
+        const username = trimmed.slice(1).toLowerCase();
         return (
           <span
             key={i}
             className="ps-clickable-mention"
             onClick={(e) => {
               e.stopPropagation();
-              if (onUserClick) onUserClick(authorId);
+              const matchedMention = Array.isArray(post.mentions)
+                ? post.mentions.find(
+                    (m) =>
+                      typeof m === 'object' &&
+                      (String(m.channelName || '').replace(/^@/, '').toLowerCase() === username ||
+                        String(m.name || '').toLowerCase() === username)
+                  )
+                : null;
+              if (matchedMention && onUserClick) {
+                onUserClick(matchedMention._id || matchedMention.id || matchedMention);
+              } else if (authorChannel.replace(/^@/, '').toLowerCase() === username && onUserClick) {
+                onUserClick(authorId);
+              } else if (showToast) {
+                showToast(`@${trimmed.slice(1)} mentioned`, 'info');
+              }
             }}
           >
             {token}
@@ -409,7 +429,10 @@ export const PostCard = ({
         <EditPostModal
           post={post}
           onClose={() => setShowEditModal(false)}
-          onPostUpdated={(updated) => setPost(updated)}
+          onPostUpdated={(updated) => {
+            setPost(updated);
+            if (onPostUpdated) onPostUpdated(updated);
+          }}
           showToast={showToast}
         />
       )}
@@ -418,7 +441,10 @@ export const PostCard = ({
         <SharePostModal
           post={post}
           onClose={() => setShowShareModal(false)}
-          onPostShared={() => showToast('Post shared!', 'success')}
+          onPostShared={(sharedPost) => {
+            setPost((prev) => ({ ...prev, sharesCount: (prev.sharesCount || 0) + 1 }));
+            if (onPostShared) onPostShared(sharedPost);
+          }}
           showToast={showToast}
         />
       )}

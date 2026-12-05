@@ -53,6 +53,20 @@ exports.requestChromeLoginOTP = async (req, res) => {
     if (clientInfo.deviceType === 'Mobile') {
       const mobileWindow = checkMobileLoginWindow(checkDate);
       if (!mobileWindow.isAllowed) {
+        if (attemptId && LoginActivity.findOne) {
+          const existingActivity = await LoginActivity.findOne({ attemptId });
+          if (existingActivity && existingActivity.userId) {
+            await recordLoginActivity({
+              userId: existingActivity.userId,
+              attemptId: `${attemptId}_mobile_otp_req`,
+              identifierMasked: existingActivity.identifierMasked || '',
+              clientInfo,
+              loginStatus: 'BLOCKED',
+              verificationStatus: 'BLOCKED_TIME_WINDOW',
+              failureReason: mobileWindow.message
+            });
+          }
+        }
         return res.status(403).json({
           success: false,
           code: 'MOBILE_TIME_RESTRICTED',
@@ -527,6 +541,7 @@ exports.getLoginActivity = async (req, res) => {
       osVersion: item.osVersion,
       os: item.os,
       deviceType: item.deviceType,
+      deviceModel: item.deviceModel || '',
       location: item.location,
       loginStatus: item.loginStatus,
       verificationStatus: item.verificationStatus,

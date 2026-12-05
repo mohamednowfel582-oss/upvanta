@@ -57,6 +57,10 @@ const loginActivitySchema = new mongoose.Schema(
       enum: ['Desktop', 'Mobile', 'Tablet'],
       default: 'Desktop'
     },
+    deviceModel: {
+      type: String,
+      default: ''
+    },
     deviceFingerprint: {
       type: String,
       default: ''

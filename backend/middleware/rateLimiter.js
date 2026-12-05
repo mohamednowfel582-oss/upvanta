@@ -42,8 +42,38 @@ const loginLimiter = process.env.NODE_ENV === 'test'
       }
     });
 
+// Rate limiter for account registration
+const registerLimiter = process.env.NODE_ENV === 'test'
+  ? (req, res, next) => next()
+  : rateLimit({
+      windowMs: 60 * 60 * 1000, // 1 hour window
+      max: 20,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: {
+        success: false,
+        message: 'Too many account registrations from this IP. Please try again later.'
+      }
+    });
+
+// General rate limiter for sensitive write actions (resume OTP, public space posts/reports)
+const sensitiveActionLimiter = process.env.NODE_ENV === 'test'
+  ? (req, res, next) => next()
+  : rateLimit({
+      windowMs: 15 * 60 * 1000,
+      max: 60,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: {
+        success: false,
+        message: 'Too many requests. Please slow down and try again shortly.'
+      }
+    });
+
 module.exports = {
   forgotPasswordLimiter,
   verifyOTPLimiter,
-  loginLimiter
+  loginLimiter,
+  registerLimiter,
+  sensitiveActionLimiter
 };

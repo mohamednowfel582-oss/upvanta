@@ -4,6 +4,7 @@ const router = express.Router();
 const { register, login, logout, getMe, changePassword, devResetPassword } = require('../controllers/authController');
 const {
   requestPasswordResetOTP,
+  resendPasswordResetOTP,
   verifyOTPAndResetPassword,
   getPasswordResetHistory
 } = require('../controllers/forgotPasswordController');
@@ -13,10 +14,10 @@ const {
 } = require('../controllers/securityController');
 
 const { protect } = require('../middleware/authMiddleware');
-const { forgotPasswordLimiter, verifyOTPLimiter, loginLimiter } = require('../middleware/rateLimiter');
+const { forgotPasswordLimiter, verifyOTPLimiter, loginLimiter, registerLimiter } = require('../middleware/rateLimiter');
 
 // Standard Authentication Routes
-router.post('/register', register);
+router.post('/register', registerLimiter, register);
 router.post('/login', loginLimiter, login);
 router.post('/logout', protect, logout);
 router.get('/me', protect, getMe);
@@ -28,6 +29,7 @@ router.post('/chrome-otp/verify', verifyOTPLimiter, verifyChromeLoginOTP);
 
 // Module 2: Forgot Password & Secure OTP Verification Routes
 router.post('/forgot-password/request', forgotPasswordLimiter, requestPasswordResetOTP);
+router.post('/forgot-password/resend', forgotPasswordLimiter, resendPasswordResetOTP);
 router.post('/forgot-password/verify', verifyOTPLimiter, verifyOTPAndResetPassword);
 router.get('/forgot-password/history', protect, getPasswordResetHistory);
 

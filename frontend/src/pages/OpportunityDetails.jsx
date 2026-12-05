@@ -208,14 +208,14 @@ export const OpportunityDetails = () => {
         )}
 
         <div style={{ marginBottom: 22 }}>
-          <h2 style={{ fontSize: '1.08rem', fontWeight: 700, marginBottom: 8 }}>About the Role</h2>
+          <h2 style={{ fontSize: '1.08rem', fontWeight: 700, marginBottom: 8 }}>{t('discovery.aboutRole')}</h2>
           <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6, fontSize: '0.93rem' }}>
             {opportunity.description}
           </p>
         </div>
 
         <div style={{ marginBottom: 22 }}>
-          <h2 style={{ fontSize: '1.08rem', fontWeight: 700, marginBottom: 8 }}>Key Responsibilities</h2>
+          <h2 style={{ fontSize: '1.08rem', fontWeight: 700, marginBottom: 8 }}>{t('discovery.responsibilities')}</h2>
           <ul style={{ paddingLeft: 20, color: 'var(--text-secondary)', lineHeight: 1.7, fontSize: '0.92rem' }}>
             {opportunity.responsibilities.map((item, idx) => (
               <li key={idx}>{item}</li>
@@ -224,7 +224,7 @@ export const OpportunityDetails = () => {
         </div>
 
         <div style={{ marginBottom: 22 }}>
-          <h2 style={{ fontSize: '1.08rem', fontWeight: 700, marginBottom: 8 }}>Required Skills</h2>
+          <h2 style={{ fontSize: '1.08rem', fontWeight: 700, marginBottom: 8 }}>{t('discovery.skillsRequired')}</h2>
           <div className="upvanta-opp-skills">
             {opportunity.skills.map((skill) => (
               <span key={skill} className="upvanta-skill-chip">{skill}</span>
@@ -233,7 +233,7 @@ export const OpportunityDetails = () => {
         </div>
 
         <div style={{ marginBottom: 22 }}>
-          <h2 style={{ fontSize: '1.08rem', fontWeight: 700, marginBottom: 8 }}>Eligibility</h2>
+          <h2 style={{ fontSize: '1.08rem', fontWeight: 700, marginBottom: 8 }}>{t('discovery.eligibility')}</h2>
           <p style={{ color: 'var(--text-secondary)', lineHeight: 1.55, fontSize: '0.92rem' }}>
             {opportunity.eligibility}
           </p>

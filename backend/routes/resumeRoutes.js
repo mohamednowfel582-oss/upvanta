@@ -8,6 +8,7 @@ const express = require('express');
 const router = express.Router();
 
 const { protect } = require('../middleware/authMiddleware');
+const { sensitiveActionLimiter } = require('../middleware/rateLimiter');
 const resumeController = require('../controllers/resumeController');
 const resumePaymentController = require('../controllers/resumePaymentController');
 
@@ -21,6 +22,7 @@ router.route('/')
 
 // 2. Resume Payments Global History (must precede /:id)
 router.get('/payments/history', resumePaymentController.getResumePaymentHistory);
+router.get('/payments/:paymentId/invoice', resumePaymentController.downloadResumePaymentInvoice);
 
 // 3. Single Resume Operations
 router.route('/:id')
@@ -33,8 +35,8 @@ router.put('/:id/default', resumeController.setDefaultResume);
 router.get('/:id/history', resumeController.getResumeHistory);
 
 // 5. Email OTP Verification for Paid Actions
-router.post('/:id/otp/request', resumePaymentController.requestResumeOTP);
-router.post('/:id/otp/verify', resumePaymentController.verifyResumeOTP);
+router.post('/:id/otp/request', sensitiveActionLimiter, resumePaymentController.requestResumeOTP);
+router.post('/:id/otp/verify', sensitiveActionLimiter, resumePaymentController.verifyResumeOTP);
 
 // 6. ₹50 Razorpay Payment Workflow
 router.post('/:id/payment/create-order', resumePaymentController.createResumePaymentOrder);

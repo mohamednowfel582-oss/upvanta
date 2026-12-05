@@ -141,6 +141,22 @@ export const authAPI = {
 
   forgotPasswordRequest: (opts) => authAPI.requestPasswordResetOTP(opts),
 
+  resendPasswordResetOTP: (identifier, resetMethod = 'EMAIL') => {
+    const payload = typeof identifier === 'object' && identifier !== null
+      ? {
+          identifier: identifier.identifier || identifier.email || identifier.mobile,
+          resetMethod: identifier.resetMethod || identifier.channel || 'EMAIL'
+        }
+      : {
+          identifier,
+          resetMethod: resetMethod || 'EMAIL'
+        };
+    return request('/auth/forgot-password/resend', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
+
   verifyOTPAndResetPassword: (identifier, otp) => {
     const payload = typeof identifier === 'object' && identifier !== null
       ? {
@@ -176,6 +192,13 @@ export const authAPI = {
 export const publicSpaceAPI = {
   // Quota
   getPostingQuota: () => request('/public-space/quota'),
+
+  // Media Upload & Posts
+  uploadPostMedia: ({ dataUri, fileName, mediaType }) =>
+    request('/public-space/media/upload', {
+      method: 'POST',
+      body: JSON.stringify({ dataUri, fileName, mediaType })
+    }),
 
   // Posts
   createPost: (data) =>
@@ -224,6 +247,12 @@ export const publicSpaceAPI = {
     const page = typeof opts === 'object' ? opts.page || 1 : opts || 1;
     const limit = typeof opts === 'object' ? opts.limit || 10 : arguments[1] || 10;
     return request(`/public-space/feed/saved?page=${page}&limit=${limit}`);
+  },
+
+  getTrendingFeed: (opts = {}) => {
+    const page = typeof opts === 'object' ? opts.page || 1 : opts || 1;
+    const limit = typeof opts === 'object' ? opts.limit || 10 : arguments[1] || 10;
+    return request(`/public-space/feed/trending?page=${page}&limit=${limit}`);
   },
 
   getBookmarks: (opts) => publicSpaceAPI.getSavedPostsFeed(opts),
@@ -314,7 +343,7 @@ export const publicSpaceAPI = {
       requests: res.outgoing || []
     };
   },
-  getBlockedUsers: () => Promise.resolve({ success: true, count: 0, blockedUsers: [] }),
+  getBlockedUsers: () => request('/public-space/friends/blocked'),
 
   // Follow Operations
   toggleFollow: (userId) =>
@@ -362,7 +391,9 @@ export const publicSpaceAPI = {
     request(`/public-space/posts/${id}/report`, {
       method: 'POST',
       body: JSON.stringify(data)
-    })
+    }),
+
+  getModerationReports: () => request('/public-space/moderation/reports')
 };
 
 export const subscriptionAPI = {
@@ -372,6 +403,21 @@ export const subscriptionAPI = {
   getQuota: () => request('/subscriptions/quota'),
   getHistory: () => request('/subscriptions/history'),
   getPaymentWindow: () => request('/subscriptions/payment-window'),
+  cancelSubscription: () =>
+    request('/subscriptions/cancel', {
+      method: 'POST',
+      body: JSON.stringify({})
+    }),
+  downgradeSubscription: (targetPlan) =>
+    request('/subscriptions/downgrade', {
+      method: 'POST',
+      body: JSON.stringify({ targetPlan })
+    }),
+  toggleAutoRenew: (autoRenew) =>
+    request('/subscriptions/auto-renew', {
+      method: 'PATCH',
+      body: JSON.stringify({ autoRenew })
+    }),
 
   // Application Submissions
   getMyApplications: () => request('/subscriptions/applications'),
@@ -400,7 +446,29 @@ export const subscriptionAPI = {
       body: JSON.stringify(failureData)
     }),
 
-  getInvoice: (invoiceId) => request(`/subscriptions/payments/invoice/${encodeURIComponent(invoiceId)}`)
+  getInvoice: (invoiceId) => request(`/subscriptions/payments/invoice/${encodeURIComponent(invoiceId)}`),
+
+  downloadInvoicePDF: async (invoiceId) => {
+    const token = localStorage.getItem('vylo_token');
+    const url = `/api/subscriptions/payments/invoice/${encodeURIComponent(invoiceId)}/download`;
+    const res = await fetch(url, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    if (!res.ok) {
+      const errorData = await res.json().catch(() => ({}));
+      throw new Error(errorData.message || 'Failed to download invoice PDF');
+    }
+    const blob = await res.blob();
+    const blobUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = `UPVANTA-Invoice-${invoiceId}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => window.URL.revokeObjectURL(blobUrl), 2000);
+    return { success: true };
+  }
 };
 
 export const resumeAPI = {
@@ -491,8 +559,29 @@ export const resumeAPI = {
     return { success: true, filename };
   },
 
-  // Payment Transaction History
-  getPaymentHistory: () => request('/resumes/payments/history')
+  // Payment Transaction & Invoice History
+  getPaymentHistory: () => request('/resumes/payments/history'),
+  downloadInvoicePDF: async (paymentId, invoiceNumber) => {
+    const token = localStorage.getItem('vylo_token');
+    const url = `/api/resumes/payments/${encodeURIComponent(paymentId)}/invoice`;
+    const res = await fetch(url, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    if (!res.ok) {
+      const errorData = await res.json().catch(() => ({}));
+      throw new Error(errorData.message || 'Failed to download resume invoice PDF');
+    }
+    const blob = await res.blob();
+    const blobUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = `UPVANTA-Resume-Invoice-${invoiceNumber || paymentId}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => window.URL.revokeObjectURL(blobUrl), 2000);
+    return { success: true };
+  }
 };
 
 export const languageAPI = {

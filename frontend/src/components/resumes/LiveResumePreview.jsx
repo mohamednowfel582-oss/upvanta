@@ -61,6 +61,21 @@ export const LiveResumePreview = ({
   if (pInfo.linkedin) contactItems.push(pInfo.linkedin.replace(/^https?:\/\/(www\.)?/, ''));
   if (pInfo.github) contactItems.push(pInfo.github.replace(/^https?:\/\/(www\.)?/, ''));
   if (pInfo.portfolio) contactItems.push(pInfo.portfolio.replace(/^https?:\/\/(www\.)?/, ''));
+  if (Array.isArray(pInfo.socialLinks)) {
+    pInfo.socialLinks.forEach((s) => {
+      if (s && s.url) contactItems.push(`${s.platform ? s.platform + ': ' : ''}${String(s.url).replace(/^https?:\/\/(www\.)?/, '')}`);
+    });
+  }
+
+  const custom = resumeData?.customization || {};
+  const templateStyle = custom.template || 'classic';
+  const accentColor = custom.accentColor || '#1769E0';
+  const fontCss =
+    custom.font === 'times'
+      ? 'Georgia, "Times New Roman", serif'
+      : custom.font === 'courier'
+      ? '"Courier New", Courier, monospace'
+      : "'Helvetica Neue', Helvetica, Arial, sans-serif";
 
   return (
     <div className="resume-preview-container">
@@ -131,26 +146,66 @@ export const LiveResumePreview = ({
       )}
 
       {/* Sheet Simulation (Letter/A4 single column ATS format) */}
-      <div className="resume-paper printable-resume">
+      <div
+        className={`resume-paper printable-resume template-${templateStyle}`}
+        style={{ fontFamily: fontCss, '--resume-accent': accentColor }}
+      >
         {/* Candidate Header */}
-        <header className="ats-header">
-          <h1 className="ats-name">{pInfo.fullName || 'Candidate Name'}</h1>
-          {(resumeData?.targetRole || resumeData?.title) && (
-            <div className="ats-target-role">
-              {resumeData.targetRole || resumeData.title}
-            </div>
-          )}
-          {contactItems.length > 0 && (
-            <div className="ats-contact-line">
-              {contactItems.join('  •  ')}
-            </div>
+        <header
+          className="ats-header"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: templateStyle === 'modern' ? 'space-between' : 'center',
+            gap: 16,
+            borderBottom: `2px solid ${accentColor}`,
+            paddingBottom: 12,
+            textAlign: templateStyle === 'modern' ? 'left' : 'center'
+          }}
+        >
+          <div style={{ flex: 1 }}>
+            <h1 className="ats-name" style={{ color: templateStyle === 'minimal' ? '#111111' : accentColor }}>
+              {pInfo.fullName || 'Candidate Name'}
+            </h1>
+            {(resumeData?.targetRole || resumeData?.title) && (
+              <div className="ats-target-role">
+                {resumeData.targetRole || resumeData.title}
+              </div>
+            )}
+            {contactItems.length > 0 && (
+              <div className="ats-contact-line">
+                {contactItems.join('  •  ')}
+              </div>
+            )}
+          </div>
+          {pInfo.profilePhoto && (
+            <img
+              src={pInfo.profilePhoto}
+              alt={pInfo.fullName || 'Candidate'}
+              style={{
+                width: 68,
+                height: 68,
+                borderRadius: templateStyle === 'modern' ? 12 : '50%',
+                objectFit: 'cover',
+                border: `2px solid ${accentColor}`,
+                flexShrink: 0
+              }}
+            />
           )}
         </header>
+
+        {/* Career Objective (Optional) */}
+        {resumeData?.careerObjective && (
+          <section className="ats-section">
+            <h2 className="ats-section-title" style={{ borderBottomColor: accentColor, color: accentColor }}>CAREER OBJECTIVE</h2>
+            <p className="ats-summary-text">{resumeData.careerObjective}</p>
+          </section>
+        )}
 
         {/* Professional Summary */}
         {resumeData?.summary && (
           <section className="ats-section">
-            <h2 className="ats-section-title">PROFESSIONAL SUMMARY</h2>
+            <h2 className="ats-section-title" style={{ borderBottomColor: accentColor, color: accentColor }}>PROFESSIONAL SUMMARY</h2>
             <p className="ats-summary-text">{resumeData.summary}</p>
           </section>
         )}
@@ -294,6 +349,25 @@ export const LiveResumePreview = ({
           </section>
         )}
 
+        {/* Internships */}
+        {Array.isArray(resumeData?.internships) && resumeData.internships.length > 0 && (
+          <section className="ats-section">
+            <h2 className="ats-section-title" style={{ borderBottomColor: accentColor, color: accentColor }}>INTERNSHIPS</h2>
+            {resumeData.internships.map((intern, idx) => (
+              <div key={idx} className="ats-entry">
+                <div className="ats-entry-header">
+                  <strong>{intern.role || 'Intern'}{intern.company ? ` — ${intern.company}` : ''}</strong>
+                  <span className="ats-entry-dates">
+                    {[intern.startDate, intern.current ? 'Present' : intern.endDate].filter(Boolean).join(' – ')}
+                  </span>
+                </div>
+                {intern.location && <div className="ats-dim" style={{ fontSize: '0.78rem' }}>{intern.location}</div>}
+                {intern.description && <p className="ats-summary-text" style={{ marginTop: 4 }}>{intern.description}</p>}
+              </div>
+            ))}
+          </section>
+        )}
+
         {/* Languages */}
         {Array.isArray(resumeData?.languages) && resumeData.languages.length > 0 && (
           <section className="ats-section">
@@ -303,6 +377,26 @@ export const LiveResumePreview = ({
                 <span key={idx}>
                   <strong>{l.language}</strong> ({l.proficiency || 'Fluent'}){idx < resumeData.languages.length - 1 ? '  •  ' : ''}
                 </span>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* References */}
+        {Array.isArray(resumeData?.references) && resumeData.references.length > 0 && (
+          <section className="ats-section">
+            <h2 className="ats-section-title" style={{ borderBottomColor: accentColor, color: accentColor }}>REFERENCES</h2>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
+              {resumeData.references.map((ref, idx) => (
+                <div key={idx} style={{ fontSize: '0.8rem' }}>
+                  <strong>{ref.name || 'Reference'}</strong>
+                  {(ref.designation || ref.organization) && (
+                    <div className="ats-dim">{[ref.designation, ref.organization].filter(Boolean).join(', ')}</div>
+                  )}
+                  {(ref.email || ref.phone) && (
+                    <div>{[ref.email, ref.phone].filter(Boolean).join(' • ')}</div>
+                  )}
+                </div>
               ))}
             </div>
           </section>

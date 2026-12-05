@@ -107,7 +107,7 @@ export const ForgotPassword = () => {
     setResending(true);
 
     try {
-      const res = await authAPI.requestPasswordResetOTP(identifier.trim(), method);
+      const res = await authAPI.resendPasswordResetOTP(identifier.trim(), method);
       setSuccessMsg(res.message || 'A new secure OTP has been dispatched.');
       setOtp('');
       setIsOtpExpired(false);

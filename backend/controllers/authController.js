@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const LoginOTP = require('../models/LoginOTP');
 const UserSession = require('../models/UserSession');
+const PasswordResetHistory = require('../models/PasswordResetHistory');
 const { extractClientInfo, computeDeviceFingerprint } = require('../utils/deviceDetector');
 const { checkMobileLoginWindow, resolveRequestCheckDate } = require('../utils/timeWindow');
 const { generateSecureOTP, hashOTP } = require('../utils/cryptoUtils');
@@ -33,6 +34,28 @@ exports.register = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: 'Name, email and password are required.'
+      });
+    }
+
+    const emailRegex = /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,})+$/;
+    if (!emailRegex.test(String(email).trim())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a valid email address.'
+      });
+    }
+
+    if (String(password).length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password must be at least 6 characters.'
+      });
+    }
+
+    if (mobile && !/^\+?[1-9]\d{7,14}$/.test(String(mobile).trim())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a valid E.164 mobile number.'
       });
     }
 
@@ -85,10 +108,10 @@ exports.register = async (req, res) => {
       }
     });
   } catch (error) {
-    return res.status(500).json({
+    console.error('Register error:', error);
+    return res.status(error.name === 'ValidationError' ? 400 : 500).json({
       success: false,
-      message: 'Registration failed.',
-      error: error.message
+      message: error.name === 'ValidationError' ? 'Invalid registration input provided.' : 'Registration failed.'
     });
   }
 };
@@ -112,13 +135,7 @@ exports.login = async (req, res) => {
 
     if (cleanIdentifier.includes('@') && cleanIdentifier.includes('.')) {
       const lower = cleanIdentifier.toLowerCase();
-      const vyloVariant = lower.replace(/@gmail\.com$/, '@vylo.com');
-      query = {
-        $or: [
-          { email: lower },
-          { email: vyloVariant }
-        ]
-      };
+      query = { email: lower };
     } else if (/^\+?[0-9\s-]{7,15}$/.test(cleanIdentifier)) {
       query = { mobile: cleanIdentifier };
     } else {
@@ -128,7 +145,6 @@ exports.login = async (req, res) => {
       query = {
         $or: [
           { email: lower },
-          { email: `${withoutAt}@vylo.com` },
           { channelName: withAt },
           { channelName: withoutAt },
           { mobile: cleanIdentifier }
@@ -377,6 +393,13 @@ exports.changePassword = async (req, res) => {
       });
     }
 
+    if (newPassword === currentPassword) {
+      return res.status(400).json({
+        success: false,
+        message: 'New password must be different from your current/temporary password.'
+      });
+    }
+
     const user = await User.findById(req.user._id).select('+password');
     const isMatch = await user.comparePassword(currentPassword);
     if (!isMatch) {
@@ -390,15 +413,22 @@ exports.changePassword = async (req, res) => {
     user.mustChangePassword = false;
     await user.save();
 
+    if (PasswordResetHistory.updateMany) {
+      await PasswordResetHistory.updateMany(
+        { userId: user._id, completionStatus: 'TEMP_PASSWORD_ISSUED' },
+        { $set: { completionStatus: 'COMPLETED' } }
+      );
+    }
+
     return res.status(200).json({
       success: true,
       message: 'Password changed successfully. Your account is fully secured.'
     });
   } catch (error) {
+    console.error('Change password error:', error);
     return res.status(500).json({
       success: false,
-      message: 'Password change failed.',
-      error: error.message
+      message: 'Password change failed.'
     });
   }
 };

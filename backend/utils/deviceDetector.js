@@ -229,6 +229,28 @@ function parseOS(ua = '') {
   };
 }
 
+function parseDeviceModel(ua = '') {
+  const str = String(ua || '');
+  if (!str) return '';
+
+  const appleMatch = str.match(/\b(iPhone|iPad|iPod|Macintosh)\b/i);
+  if (appleMatch) return appleMatch[1];
+
+  // Android device model token inside parentheses e.g. "(Linux; Android 14; Pixel 8 Build/...)"
+  const androidModel = str.match(/Android[^;)]*;\s*([^;)]+?)(?:\s+Build\/|[;)])/i);
+  if (androidModel && androidModel[1]) {
+    const candidate = androidModel[1].trim();
+    if (candidate && !/^K$/i.test(candidate) && !/^wv$/i.test(candidate)) {
+      return candidate;
+    }
+  }
+
+  if (/Windows NT/i.test(str)) return 'Windows PC';
+  if (/CrOS/i.test(str)) return 'Chromebook';
+  if (/Linux/i.test(str)) return 'Linux PC';
+  return '';
+}
+
 /**
  * Parse Device Type strictly server-side from User-Agent.
  * Returns one of: Desktop, Mobile, Tablet
@@ -320,9 +342,12 @@ function extractClientInfo(req) {
   const browserInfo = parseBrowser(rawUa);
   const osInfo = parseOS(rawUa);
   const deviceType = parseDeviceType(rawUa);
+  const deviceModel = parseDeviceModel(rawUa);
   const location = extractApproximateLocation(req, ipAddress);
 
-  const deviceName = `${browserInfo.browserName} on ${osInfo.os} (${deviceType})`;
+  const deviceName = deviceModel
+    ? `${browserInfo.browserName} on ${deviceModel} (${osInfo.os})`
+    : `${browserInfo.browserName} on ${osInfo.os} (${deviceType})`;
 
   return {
     ipAddress,
@@ -335,6 +360,7 @@ function extractClientInfo(req) {
     osVersion: osInfo.osVersion,
     os: osInfo.os,
     deviceType,
+    deviceModel,
     device: deviceType, // backward-compatible alias used by Module 2
     deviceName,
     location
@@ -346,5 +372,6 @@ module.exports = {
   computeDeviceFingerprint,
   parseBrowser,
   parseOS,
-  parseDeviceType
+  parseDeviceType,
+  parseDeviceModel
 };

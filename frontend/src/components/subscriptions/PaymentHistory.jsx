@@ -124,11 +124,11 @@ export const PaymentHistory = ({
           <table className="history-table">
             <thead>
               <tr>
-                <th>Plan</th>
+                <th>Plan & Validity</th>
                 <th>Amount (INR)</th>
                 <th>Payment Status</th>
                 <th>Date (IST)</th>
-                <th>Razorpay Order ID</th>
+                <th>Transaction / Order ID</th>
                 <th>Invoice</th>
                 <th className="text-right">Actions</th>
               </tr>
@@ -153,6 +153,12 @@ export const PaymentHistory = ({
                     <td>
                       <div className="history-plan-name">
                         <strong>{tx.plan} Tier</strong>
+                        {tx.invoiceDetails?.billingPeriod?.start && (
+                          <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                            {new Date(tx.invoiceDetails.billingPeriod.start).toLocaleDateString()} –{' '}
+                            {new Date(tx.invoiceDetails.billingPeriod.end).toLocaleDateString()}
+                          </div>
+                        )}
                       </div>
                     </td>
                     <td>
@@ -160,7 +166,12 @@ export const PaymentHistory = ({
                     </td>
                     <td>{getStatusBadge(tx.status)}</td>
                     <td className="history-date">{formattedDate}</td>
-                    <td className="history-mono">{tx.orderId || '—'}</td>
+                    <td className="history-mono">
+                      <div>{tx.paymentId || tx.orderId || '—'}</div>
+                      {tx.paymentId && tx.orderId && (
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{tx.orderId}</div>
+                      )}
+                    </td>
                     <td>
                       {hasInvoice ? (
                         <span className="invoice-chip">{tx.invoiceId}</span>

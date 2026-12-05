@@ -25,14 +25,53 @@ function calculateDailyPostingQuota(friendCount) {
  * Defaults to UTC or configured APP_TIMEZONE (not a rolling 24-hour limit).
  */
 function getCalendarDayBounds(timezone = process.env.APP_TIMEZONE || 'UTC', referenceDate = new Date()) {
-  const year = referenceDate.getUTCFullYear();
-  const month = referenceDate.getUTCMonth();
-  const date = referenceDate.getUTCDate();
+  const tz = timezone || 'UTC';
+  if (tz.toUpperCase() === 'UTC') {
+    const year = referenceDate.getUTCFullYear();
+    const month = referenceDate.getUTCMonth();
+    const date = referenceDate.getUTCDate();
+    return {
+      startOfDay: new Date(Date.UTC(year, month, date, 0, 0, 0, 0)),
+      endOfDay: new Date(Date.UTC(year, month, date, 23, 59, 59, 999))
+    };
+  }
 
-  const startOfDay = new Date(Date.UTC(year, month, date, 0, 0, 0, 0));
-  const endOfDay = new Date(Date.UTC(year, month, date, 23, 59, 59, 999));
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    }).formatToParts(referenceDate);
 
-  return { startOfDay, endOfDay };
+    const map = {};
+    parts.forEach((p) => { map[p.type] = p.value; });
+    const y = parseInt(map.year, 10);
+    const m = parseInt(map.month, 10) - 1;
+    const d = parseInt(map.day, 10);
+    const hr = parseInt(map.hour, 10) % 24;
+    const min = parseInt(map.minute, 10);
+    const sec = parseInt(map.second, 10);
+
+    const localAsUtc = Date.UTC(y, m, d, hr, min, sec, referenceDate.getUTCMilliseconds());
+    const offsetMs = localAsUtc - referenceDate.getTime();
+
+    const startOfDay = new Date(Date.UTC(y, m, d, 0, 0, 0, 0) - offsetMs);
+    const endOfDay = new Date(Date.UTC(y, m, d, 23, 59, 59, 999) - offsetMs);
+    return { startOfDay, endOfDay };
+  } catch (err) {
+    const year = referenceDate.getUTCFullYear();
+    const month = referenceDate.getUTCMonth();
+    const date = referenceDate.getUTCDate();
+    return {
+      startOfDay: new Date(Date.UTC(year, month, date, 0, 0, 0, 0)),
+      endOfDay: new Date(Date.UTC(year, month, date, 23, 59, 59, 999))
+    };
+  }
 }
 
 /**

@@ -127,7 +127,7 @@ export const FriendshipManager = ({ onUpdate, showToast }) => {
     try {
       await publicSpaceAPI.blockUser(userId);
       showToast && showToast('User blocked', 'info');
-      setFriendsList((prev) => prev.filter((f) => f.user?._id !== userId));
+      setFriendsList((prev) => prev.filter((f) => f.user?._id !== userId && f._id !== userId));
       if (onUpdate) onUpdate();
     } catch (err) {
       showToast && showToast(err.message || 'Failed to block user', 'error');
@@ -338,8 +338,8 @@ export const FriendshipManager = ({ onUpdate, showToast }) => {
                         <div>
                           <div style={{ fontWeight: 600, fontSize: '0.94rem' }}>{u.name || 'User'}</div>
                           <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                            @{u.channelName || 'creator'} • Friends since{' '}
-                            {f.since ? new Date(f.since).toLocaleDateString() : 'recently'}
+                            {(u.channelName || 'creator').startsWith('@') ? u.channelName : `@${u.channelName || 'creator'}`} • Friends since{' '}
+                            {f.updatedAt || f.createdAt || f.since ? new Date(f.updatedAt || f.createdAt || f.since).toLocaleDateString() : 'recently'}
                           </div>
                         </div>
                       </div>

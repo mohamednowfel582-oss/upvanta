@@ -146,9 +146,9 @@ async function runAllTests() {
     assert.strictEqual(lastHistory.resetMethod, 'EMAIL');
   });
 
-  // Test 3: OTP Resend Cooldown Enforcement
+  // Test 3: OTP Resend Cooldown Enforcement via dedicated resend endpoint
   await testCase('Immediate resend triggers cooldown rate limit (429)', async () => {
-    const res = await callApp(app, 'POST', '/api/auth/forgot-password/request', {
+    const res = await callApp(app, 'POST', '/api/auth/forgot-password/resend', {
       identifier: 'alex@vylo.com',
       resetMethod: 'EMAIL'
     });
@@ -157,11 +157,8 @@ async function runAllTests() {
     assert.match(res.body.message, /Please wait \d+ second\(s\) before requesting a new OTP\./);
   });
 
-  // Test 4: Enforce 24-hour restriction with exact message
+  // Test 4: Enforce 24-hour restriction with exact message on new reset requests
   await testCase('24-Hour restriction blocks subsequent requests with exact required message', async () => {
-    // Clear active cooldown to test the 24-hour restriction specifically
-    db.otps[0].resendCooldownUntil = new Date(Date.now() - 1000);
-
     const res = await callApp(app, 'POST', '/api/auth/forgot-password/request', {
       identifier: 'alex@vylo.com',
       resetMethod: 'EMAIL'

@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { X, CreditCard, ShieldCheck, AlertTriangle, CheckCircle, RefreshCw, AlertCircle, Lock } from 'lucide-react';
 import { resumeAPI } from '../../services/api';
+import { useLanguage } from '../../context/LanguageContext';
 
 export const ResumeCheckoutModal = ({ resume, version, order, onSuccess, onClose }) => {
+  const { t } = useLanguage();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [infoMessage, setInfoMessage] = useState(null);
@@ -148,7 +150,7 @@ export const ResumeCheckoutModal = ({ resume, version, order, onSuccess, onClose
               <CreditCard size={20} />
             </div>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--text-primary)' }}>Razorpay Payment Checkout</h3>
+              <h3 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--text-primary)' }}>{t('resumes.checkoutTitle')}</h3>
               <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                 Unlock Premium ATS PDF for Version {version}
               </p>
@@ -213,8 +215,8 @@ export const ResumeCheckoutModal = ({ resume, version, order, onSuccess, onClose
                 {loading
                   ? 'Processing Payment...'
                   : hasTestModePayload
-                  ? 'Pay ₹50 & Unlock PDF (Test Mode)'
-                  : 'Proceed to Pay ₹50'}
+                  ? t('resumes.payUnlockBtn')
+                  : t('resumes.payUnlockBtn')}
               </span>
             </button>
 

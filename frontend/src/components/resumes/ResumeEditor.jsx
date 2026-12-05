@@ -56,11 +56,13 @@ const SECTIONS = [
   { id: 'summary', label: 'Summary', icon: Info },
   { id: 'skills', label: 'Skills', icon: Wrench },
   { id: 'experience', label: 'Experience', icon: Briefcase },
+  { id: 'internships', label: 'Internships', icon: Briefcase },
   { id: 'education', label: 'Education', icon: GraduationCap },
   { id: 'projects', label: 'Projects', icon: FolderGit2 },
   { id: 'certifications', label: 'Certifications', icon: Award },
   { id: 'achievements', label: 'Achievements', icon: Award },
   { id: 'languages', label: 'Languages', icon: Globe },
+  { id: 'references', label: 'References', icon: User },
   { id: 'custom', label: 'Custom Sections', icon: Layers }
 ];
 
@@ -79,11 +81,13 @@ export const ResumeEditor = ({
     summary: t('resumes.secSummary'),
     skills: t('resumes.secSkills'),
     experience: t('resumes.secExperience'),
+    internships: 'Internships',
     education: t('resumes.secEducation'),
     projects: t('resumes.secProjects'),
     certifications: t('resumes.secCertifications'),
     achievements: t('resumes.secAchievements'),
     languages: t('resumes.secLanguages'),
+    references: 'References',
     custom: t('resumes.secCustom')
   };
   const [activeTab, setActiveTab] = useState('basics');
@@ -98,8 +102,11 @@ export const ResumeEditor = ({
       location: initialData.personalInfo?.location || '',
       linkedin: initialData.personalInfo?.linkedin || '',
       github: initialData.personalInfo?.github || '',
-      portfolio: initialData.personalInfo?.portfolio || ''
+      portfolio: initialData.personalInfo?.portfolio || '',
+      profilePhoto: initialData.personalInfo?.profilePhoto || '',
+      socialLinks: Array.isArray(initialData.personalInfo?.socialLinks) ? initialData.personalInfo.socialLinks : []
     },
+    careerObjective: initialData.careerObjective || '',
     summary: initialData.summary || '',
     skills: Array.isArray(initialData.skills) && initialData.skills.length > 0
       ? initialData.skills.map((s) => typeof s === 'string' ? { category: 'Technical Skills', items: s.split(',').map((i) => i.trim()).filter(Boolean) } : s)
@@ -108,12 +115,19 @@ export const ResumeEditor = ({
           { category: 'Frameworks & Libraries', items: ['React', 'Node.js', 'Express'] }
         ],
     experience: initialData.experience || [],
+    internships: initialData.internships || [],
     education: initialData.education || [],
     projects: initialData.projects || [],
     certifications: initialData.certifications || [],
     achievements: initialData.achievements || [],
     languages: initialData.languages || [{ language: 'English', proficiency: 'Fluent' }],
+    references: initialData.references || [],
     customSections: initialData.customSections || [],
+    customization: {
+      template: initialData.customization?.template || 'classic',
+      font: initialData.customization?.font || 'helvetica',
+      accentColor: initialData.customization?.accentColor || '#1769E0'
+    },
     changeSummary: initialData.changeSummary || ''
   });
 
@@ -355,6 +369,55 @@ export const ResumeEditor = ({
     }));
   };
 
+  const handleAddInternship = () => {
+    setFormData((prev) => ({
+      ...prev,
+      internships: [
+        ...prev.internships,
+        { company: '', role: '', startDate: '', endDate: '', current: false, location: '', description: '' }
+      ]
+    }));
+  };
+  const handleUpdateInternship = (idx, field, value) => {
+    setFormData((prev) => {
+      const next = [...prev.internships];
+      next[idx] = { ...next[idx], [field]: value };
+      return { ...prev, internships: next };
+    });
+  };
+  const handleRemoveInternship = (idx) => {
+    setFormData((prev) => ({ ...prev, internships: prev.internships.filter((_, i) => i !== idx) }));
+  };
+
+  const handleAddReference = () => {
+    setFormData((prev) => ({
+      ...prev,
+      references: [...prev.references, { name: '', designation: '', organization: '', email: '', phone: '' }]
+    }));
+  };
+  const handleUpdateReference = (idx, field, value) => {
+    setFormData((prev) => {
+      const next = [...prev.references];
+      next[idx] = { ...next[idx], [field]: value };
+      return { ...prev, references: next };
+    });
+  };
+  const handleRemoveReference = (idx) => {
+    setFormData((prev) => ({ ...prev, references: prev.references.filter((_, i) => i !== idx) }));
+  };
+
+  const handlePhotoSelect = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setValidationError('Profile photo must be smaller than 2 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => updatePersonalInfo('profilePhoto', reader.result);
+    reader.readAsDataURL(file);
+  };
+
   const handleSubmit = (e) => {
     if (e) e.preventDefault();
     setValidationError(null);
@@ -536,7 +599,7 @@ export const ResumeEditor = ({
                   onChange={(e) => updateField('isDefault', e.target.checked)}
                   style={{ width: '16px', height: '16px', accentColor: '#6366f1' }}
                 />
-                <span style={{ fontSize: '0.85rem', color: '#f1f1f1' }}>Set as my default resume</span>
+                <span style={{ fontSize: '0.85rem', color: 'var(--text-primary)' }}>Set as my default resume</span>
               </label>
             </div>
 
@@ -620,13 +683,157 @@ export const ResumeEditor = ({
                   placeholder="https://myportfolio.dev"
                 />
               </div>
+              <div className="form-group">
+                <label>Profile Photo (Optional, max 2MB)</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handlePhotoSelect} style={{ flex: 1 }} />
+                  {formData.personalInfo.profilePhoto && (
+                    <button
+                      type="button"
+                      className="btn-outline"
+                      onClick={() => updatePersonalInfo('profilePhoto', '')}
+                      style={{ fontSize: '0.78rem', padding: '5px 8px' }}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--border-color)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <label style={{ fontWeight: 600, fontSize: '0.88rem' }}>Additional Social Links</label>
+                <button
+                  type="button"
+                  className="btn-outline"
+                  style={{ fontSize: '0.76rem', padding: '4px 10px' }}
+                  onClick={() =>
+                    updatePersonalInfo('socialLinks', [
+                      ...(formData.personalInfo.socialLinks || []),
+                      { platform: '', url: '' }
+                    ])
+                  }
+                >
+                  + Add Social Link
+                </button>
+              </div>
+              {(formData.personalInfo.socialLinks || []).map((sLink, sIdx) => (
+                <div key={sIdx} style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+                  <input
+                    type="text"
+                    value={sLink.platform || ''}
+                    placeholder="Platform (e.g. LeetCode)"
+                    onChange={(e) => {
+                      const next = [...formData.personalInfo.socialLinks];
+                      next[sIdx] = { ...next[sIdx], platform: e.target.value };
+                      updatePersonalInfo('socialLinks', next);
+                    }}
+                    style={{ flex: 1 }}
+                  />
+                  <input
+                    type="text"
+                    value={sLink.url || ''}
+                    placeholder="https://..."
+                    onChange={(e) => {
+                      const next = [...formData.personalInfo.socialLinks];
+                      next[sIdx] = { ...next[sIdx], url: e.target.value };
+                      updatePersonalInfo('socialLinks', next);
+                    }}
+                    style={{ flex: 2 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn-icon-danger"
+                    onClick={() =>
+                      updatePersonalInfo(
+                        'socialLinks',
+                        formData.personalInfo.socialLinks.filter((_, i) => i !== sIdx)
+                      )
+                    }
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--border-color)' }}>
+              <h3 className="editor-panel-title" style={{ marginBottom: 10 }}>Template, Font & Color Customization</h3>
+              <div className="form-grid-2">
+                <div className="form-group">
+                  <label>ATS Template Layout</label>
+                  <select
+                    value={formData.customization?.template || 'classic'}
+                    onChange={(e) =>
+                      updateField('customization', { ...(formData.customization || {}), template: e.target.value })
+                    }
+                    style={{ padding: '10px', background: 'var(--bg-surface)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', borderRadius: 6 }}
+                  >
+                    <option value="classic">Classic Centered ATS</option>
+                    <option value="modern">Modern Left-Aligned Accent</option>
+                    <option value="minimal">Minimalist Clean Print</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Resume Typography</label>
+                  <select
+                    value={formData.customization?.font || 'helvetica'}
+                    onChange={(e) =>
+                      updateField('customization', { ...(formData.customization || {}), font: e.target.value })
+                    }
+                    style={{ padding: '10px', background: 'var(--bg-surface)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', borderRadius: 6 }}
+                  >
+                    <option value="helvetica">Helvetica / Sans-Serif (Modern ATS)</option>
+                    <option value="times">Times New Roman / Serif (Academic)</option>
+                    <option value="courier">Courier / Monospace (Technical)</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Accent Color</label>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 4 }}>
+                    {['#1769E0', '#172033', '#0F766E', '#6D28D9', '#B91C1C'].map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() =>
+                          updateField('customization', { ...(formData.customization || {}), accentColor: hex })
+                        }
+                        aria-label={`Select color ${hex}`}
+                        style={{
+                          width: 26,
+                          height: 26,
+                          borderRadius: '50%',
+                          background: hex,
+                          border: formData.customization?.accentColor === hex ? '3px solid #172033' : '1px solid var(--border-color)',
+                          cursor: 'pointer'
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         )}
 
-        {/* 2. Professional Summary */}
+        {/* 2. Career Objective & Professional Summary */}
         {activeTab === 'summary' && (
           <div className="editor-panel">
+            <h3 className="editor-panel-title">Career Objective</h3>
+            <p className="editor-panel-sub">
+              Optional 1–2 sentence objective stating the exact internship or role you are targeting.
+            </p>
+            <div className="form-group" style={{ marginBottom: 18 }}>
+              <textarea
+                rows={3}
+                value={formData.careerObjective}
+                onChange={(e) => updateField('careerObjective', e.target.value)}
+                placeholder="Seeking a software engineering internship to apply full-stack React & Node.js skills..."
+                maxLength={2000}
+              />
+            </div>
+
             <h3 className="editor-panel-title">Professional Summary</h3>
             <p className="editor-panel-sub">
               A 3–4 sentence executive summary highlighting your core skills, years of experience, and career achievements.
@@ -779,6 +986,59 @@ export const ResumeEditor = ({
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {/* 5. Internships */}
+        {activeTab === 'internships' && (
+          <div className="editor-panel">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+              <div>
+                <h3 className="editor-panel-title" style={{ margin: 0 }}>Internships</h3>
+                <p className="editor-panel-sub">Highlight your internship training, summer fellowships, and industrial projects.</p>
+              </div>
+              <button type="button" className="btn-outline" onClick={handleAddInternship} style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.8rem' }}>
+                <Plus size={14} /> Add Internship
+              </button>
+            </div>
+            {formData.internships.length === 0 ? (
+              <div style={{ padding: '24px', textAlign: 'center', border: '1px dashed var(--border-color)', borderRadius: 10, color: 'var(--text-muted)' }}>
+                No internships added yet. Click "+ Add Internship" above.
+              </div>
+            ) : (
+              formData.internships.map((intern, idx) => (
+                <div key={idx} className="card-item-entry">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                    <strong style={{ color: 'var(--text-primary)' }}>Internship #{idx + 1}</strong>
+                    <button type="button" className="btn-icon-danger" onClick={() => handleRemoveInternship(idx)}>
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                  <div className="form-grid-2">
+                    <div className="form-group">
+                      <label>Role / Track *</label>
+                      <input type="text" value={intern.role || ''} onChange={(e) => handleUpdateInternship(idx, 'role', e.target.value)} placeholder="Frontend Intern" />
+                    </div>
+                    <div className="form-group">
+                      <label>Company / Organization *</label>
+                      <input type="text" value={intern.company || ''} onChange={(e) => handleUpdateInternship(idx, 'company', e.target.value)} placeholder="Acme Tech" />
+                    </div>
+                    <div className="form-group">
+                      <label>Start Date</label>
+                      <input type="text" value={intern.startDate || ''} onChange={(e) => handleUpdateInternship(idx, 'startDate', e.target.value)} placeholder="May 2025" />
+                    </div>
+                    <div className="form-group">
+                      <label>End Date</label>
+                      <input type="text" value={intern.endDate || ''} onChange={(e) => handleUpdateInternship(idx, 'endDate', e.target.value)} placeholder="Aug 2025" />
+                    </div>
+                  </div>
+                  <div className="form-group" style={{ marginTop: 10 }}>
+                    <label>Work & Outcomes</label>
+                    <textarea rows={3} value={intern.description || ''} onChange={(e) => handleUpdateInternship(idx, 'description', e.target.value)} placeholder="Built responsive dashboards and reduced page load latency..." />
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         )}
 
@@ -1084,7 +1344,56 @@ export const ResumeEditor = ({
           </div>
         )}
 
-        {/* 10. Custom Sections */}
+        {/* 10. References */}
+        {activeTab === 'references' && (
+          <div className="editor-panel">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+              <div>
+                <h3 className="editor-panel-title" style={{ margin: 0 }}>References</h3>
+                <p className="editor-panel-sub">Add academic mentors or professional supervisors.</p>
+              </div>
+              <button type="button" className="btn-outline" onClick={handleAddReference} style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.8rem' }}>
+                <Plus size={14} /> Add Reference
+              </button>
+            </div>
+            {formData.references.length === 0 ? (
+              <div style={{ padding: '24px', textAlign: 'center', border: '1px dashed var(--border-color)', borderRadius: 10, color: 'var(--text-muted)' }}>
+                No references added yet. Click "+ Add Reference" above.
+              </div>
+            ) : (
+              formData.references.map((ref, idx) => (
+                <div key={idx} className="card-item-entry">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                    <strong style={{ color: 'var(--text-primary)' }}>Reference #{idx + 1}</strong>
+                    <button type="button" className="btn-icon-danger" onClick={() => handleRemoveReference(idx)}>
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                  <div className="form-grid-2">
+                    <div className="form-group">
+                      <label>Name *</label>
+                      <input type="text" value={ref.name || ''} onChange={(e) => handleUpdateReference(idx, 'name', e.target.value)} placeholder="Dr. Priya Nair" />
+                    </div>
+                    <div className="form-group">
+                      <label>Designation</label>
+                      <input type="text" value={ref.designation || ''} onChange={(e) => handleUpdateReference(idx, 'designation', e.target.value)} placeholder="Engineering Manager" />
+                    </div>
+                    <div className="form-group">
+                      <label>Organization</label>
+                      <input type="text" value={ref.organization || ''} onChange={(e) => handleUpdateReference(idx, 'organization', e.target.value)} placeholder="IIT / Enterprise Corp" />
+                    </div>
+                    <div className="form-group">
+                      <label>Email or Phone</label>
+                      <input type="text" value={ref.email || ''} onChange={(e) => handleUpdateReference(idx, 'email', e.target.value)} placeholder="mentor@university.edu" />
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* 11. Custom Sections */}
         {activeTab === 'custom' && (
           <div className="editor-panel">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>

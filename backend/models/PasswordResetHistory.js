@@ -28,6 +28,10 @@ const passwordResetHistorySchema = new mongoose.Schema(
       type: String,
       required: true
     },
+    os: {
+      type: String,
+      default: 'Unknown OS'
+    },
     device: {
       type: String,
       required: true
@@ -36,6 +40,11 @@ const passwordResetHistorySchema = new mongoose.Schema(
       type: String,
       enum: ['EMAIL', 'MOBILE'],
       required: true
+    },
+    completionStatus: {
+      type: String,
+      enum: ['PENDING', 'TEMP_PASSWORD_ISSUED', 'COMPLETED', 'FAILED', 'EXPIRED', 'LOCKED'],
+      default: 'PENDING'
     },
     details: {
       type: String,

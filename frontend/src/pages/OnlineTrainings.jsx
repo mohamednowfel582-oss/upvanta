@@ -21,7 +21,7 @@ export const OnlineTrainings = () => {
         </div>
 
         <Link to="/resumes" className="btn-secondary">
-          <span>Update Resume Skills</span>
+          <span>{t('discovery.updateResumeSkills')}</span>
           <ArrowRight size={15} />
         </Link>
       </div>
@@ -82,7 +82,7 @@ export const OnlineTrainings = () => {
                 className="btn-primary"
                 style={{ padding: '9px 14px', fontSize: '0.84rem' }}
               >
-                <span>Explore Matching Internships</span>
+                <span>{t('discovery.exploreInternships')}</span>
                 <ArrowRight size={14} />
               </Link>
             </div>

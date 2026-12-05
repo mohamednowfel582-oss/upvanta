@@ -785,14 +785,19 @@ function setupMockMongoose() {
 
   PasswordResetOTP.findOneAndUpdate = async function (query, update) {
     const record = db.otps.find((o) => {
+      if (query._id && o._id.toString() !== query._id.toString()) return false;
       if (query.userId && o.userId.toString() !== query.userId.toString()) return false;
+      if (query.isUsed !== undefined && o.isUsed !== query.isUsed) return false;
+      if (query.isLocked !== undefined && o.isLocked !== query.isLocked) return false;
       return true;
     });
-    if (record && update.expiresAt) {
-      record.expiresAt = new Date(update.expiresAt);
-      record.updatedAt = new Date();
-      db.saveToDisk();
-    }
+    if (!record) return null;
+    const patch = update && update.$set ? update.$set : update || {};
+    if (patch.expiresAt) record.expiresAt = new Date(patch.expiresAt);
+    if (patch.isUsed !== undefined) record.isUsed = patch.isUsed;
+    if (patch.isLocked !== undefined) record.isLocked = patch.isLocked;
+    record.updatedAt = new Date();
+    db.saveToDisk();
     return record;
   };
 
@@ -827,8 +832,10 @@ function setupMockMongoose() {
       verificationStatus: doc.verificationStatus,
       ipAddress: doc.ipAddress,
       browser: doc.browser,
+      os: doc.os || 'Unknown OS',
       device: doc.device,
       resetMethod: doc.resetMethod,
+      completionStatus: doc.completionStatus || 'PENDING',
       details: doc.details || '',
       createdAt: new Date(),
       updatedAt: new Date()
@@ -836,6 +843,18 @@ function setupMockMongoose() {
     db.histories.push(record);
     db.saveToDisk();
     return record;
+  };
+
+  PasswordResetHistory.updateMany = async function (filter, update) {
+    const patch = update && update.$set ? update.$set : update || {};
+    db.histories.forEach((h) => {
+      if (filter.userId && h.userId.toString() !== filter.userId.toString()) return;
+      if (filter.completionStatus && h.completionStatus !== filter.completionStatus) return;
+      Object.assign(h, patch);
+      h.updatedAt = new Date();
+    });
+    db.saveToDisk();
+    return { acknowledged: true };
   };
 
   PasswordResetHistory.findOne = function (query) {
@@ -1371,6 +1390,18 @@ function setupMockMongoose() {
     return record;
   };
 
+  PostReport.find = function (query = {}) {
+    const getItems = async () => {
+      return db.reports.filter((item) => {
+        if (query.postId && item.postId.toString() !== query.postId.toString()) return false;
+        if (query.reporterId && item.reporterId.toString() !== query.reporterId.toString()) return false;
+        if (query.status && item.status !== query.status) return false;
+        return true;
+      });
+    };
+    return makeChainableQuery(getItems);
+  };
+
   PostReport.countDocuments = async function (query = {}) {
     return db.reports.filter((item) => {
       if (query.postId && item.postId.toString() !== query.postId.toString()) return false;
@@ -1557,6 +1588,13 @@ function setupMockMongoose() {
       return db.comments.filter((item) => {
         if (query.postId && item.postId.toString() !== query.postId.toString()) return false;
         if (query.author && item.author.toString() !== query.author.toString()) return false;
+        if (query.parentCommentId !== undefined) {
+          if (query.parentCommentId === null) {
+            if (item.parentCommentId) return false;
+          } else if (!item.parentCommentId || item.parentCommentId.toString() !== query.parentCommentId.toString()) {
+            return false;
+          }
+        }
         return true;
       });
     };
@@ -1616,6 +1654,7 @@ function setupMockMongoose() {
     db.comments = db.comments.filter((item) => {
       if (filter._id && item._id.toString() === filter._id.toString()) return false;
       if (filter.postId && item.postId.toString() === filter.postId.toString()) return false;
+      if (filter.parentCommentId && item.parentCommentId && item.parentCommentId.toString() === filter.parentCommentId.toString()) return false;
       return true;
     });
     db.saveToDisk();
@@ -1940,15 +1979,19 @@ function setupMockMongoose() {
       isDefault: doc.isDefault || false,
       version: doc.version || 1,
       personalInfo: doc.personalInfo || {},
+      careerObjective: doc.careerObjective || '',
       summary: doc.summary || '',
       education: doc.education || [],
       skills: doc.skills || [],
       experience: doc.experience || [],
+      internships: doc.internships || [],
       projects: doc.projects || [],
       certifications: doc.certifications || [],
       achievements: doc.achievements || [],
       languages: doc.languages || [],
+      references: doc.references || [],
       customSections: doc.customSections || [],
+      customization: doc.customization || { template: 'classic', font: 'helvetica', accentColor: '#1769E0' },
       versionHistory: doc.versionHistory || [],
       paidDownloadActive: doc.paidDownloadActive || false,
       paidVersions: doc.paidVersions || [],
@@ -2393,6 +2436,8 @@ function setupMockMongoose() {
       verificationStatus: doc.verificationStatus,
       requiresOTP: doc.requiresOTP || false,
       ipAddress: doc.ipAddress || '',
+      browser: doc.browser || '',
+      device: doc.device || '',
       userAgent: doc.userAgent || '',
       timestamp: doc.timestamp ? new Date(doc.timestamp) : new Date(),
       createdAt: new Date(),
@@ -2444,6 +2489,7 @@ function setupMockMongoose() {
       osVersion: doc.osVersion || '',
       os: doc.os || 'Unknown OS',
       deviceType: doc.deviceType || 'Desktop',
+      deviceModel: doc.deviceModel || '',
       deviceFingerprint: doc.deviceFingerprint || '',
       userAgent: doc.userAgent || '',
       location: doc.location || { city: '', region: '', country: '', label: 'Unavailable' },

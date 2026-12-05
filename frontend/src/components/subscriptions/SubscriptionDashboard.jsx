@@ -18,7 +18,9 @@ export const SubscriptionDashboard = ({
   subscription,
   quota,
   onNavigateTab,
-  onOpenApply
+  onOpenApply,
+  onCancelSubscription,
+  onToggleAutoRenew
 }) => {
   const { t } = useLanguage();
   const currentPlan = subscription?.plan || quota?.plan || 'FREE';
@@ -150,14 +152,40 @@ export const SubscriptionDashboard = ({
             <Crown size={20} />
           </div>
           <div className="metric-content">
-            <span className="metric-label">Active Plan</span>
+            <span className="metric-label">{t('subscriptions.activePlanLabel')}</span>
             <div className="metric-value-row">
               <span className="metric-value">{planName}</span>
-              <span className={`status-tag status-active`}>ACTIVE</span>
+              <span className={`status-tag ${subscription?.status === 'CANCELLED' || subscription?.status === 'EXPIRED' ? 'status-neutral' : 'status-active'}`}>
+                {subscription?.status || 'ACTIVE'}
+              </span>
             </div>
             <span className="metric-sub">
-              {currentPlan === 'FREE' ? 'Complimentary Tier' : `Renews monthly`}
+              {currentPlan === 'FREE' ? 'Complimentary Tier' : subscription?.autoRenew ? 'Auto-renew enabled' : 'Manual renewal'}
             </span>
+            {currentPlan !== 'FREE' && (onCancelSubscription || onToggleAutoRenew) && (
+              <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                {onToggleAutoRenew && subscription?.status === 'ACTIVE' && (
+                  <button
+                    type="button"
+                    className="btn-outline"
+                    onClick={() => onToggleAutoRenew(!subscription?.autoRenew)}
+                    style={{ fontSize: '0.72rem', padding: '4px 8px' }}
+                  >
+                    {subscription?.autoRenew ? 'Disable Auto-Renew' : 'Enable Auto-Renew'}
+                  </button>
+                )}
+                {onCancelSubscription && subscription?.status === 'ACTIVE' && (
+                  <button
+                    type="button"
+                    className="btn-outline vylo-btn-danger-outline"
+                    onClick={onCancelSubscription}
+                    style={{ fontSize: '0.72rem', padding: '4px 8px' }}
+                  >
+                    Cancel Plan
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -167,7 +195,7 @@ export const SubscriptionDashboard = ({
             <FileCheck2 size={20} />
           </div>
           <div className="metric-content">
-            <span className="metric-label">Remaining This Month</span>
+            <span className="metric-label">{t('subscriptions.remainingMonthLabel')}</span>
             <div className="metric-value-row">
               <span className={`metric-value ${isQuotaExhausted ? 'text-exhausted' : ''}`}>
                 {isUnlimited ? 'Unlimited' : remaining}
@@ -187,7 +215,7 @@ export const SubscriptionDashboard = ({
             <Calendar size={20} />
           </div>
           <div className="metric-content">
-            <span className="metric-label">Next Monthly Quota Reset</span>
+            <span className="metric-label">{t('subscriptions.nextResetLabel')}</span>
             <div className="metric-value-row">
               <span className="metric-value text-sm-value">{formattedResetDate}</span>
             </div>
@@ -201,7 +229,7 @@ export const SubscriptionDashboard = ({
             <Clock size={20} />
           </div>
           <div className="metric-content">
-            <span className="metric-label">Cycle End / Renewal</span>
+            <span className="metric-label">{t('subscriptions.cycleEndLabel')}</span>
             <div className="metric-value-row">
               <span className="metric-value text-sm-value">
                 {formattedExpiryDate ? formattedExpiryDate : 'Continuous (Free)'}

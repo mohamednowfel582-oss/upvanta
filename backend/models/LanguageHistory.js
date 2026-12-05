@@ -37,6 +37,14 @@ const languageHistorySchema = new mongoose.Schema(
       type: String,
       default: ''
     },
+    browser: {
+      type: String,
+      default: ''
+    },
+    device: {
+      type: String,
+      default: ''
+    },
     userAgent: {
       type: String,
       default: ''

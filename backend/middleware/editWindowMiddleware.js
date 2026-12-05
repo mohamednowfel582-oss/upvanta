@@ -62,8 +62,10 @@ const checkEditWindow = async (req, res, next) => {
   }
 };
 
+const POST_DELETE_WINDOW_MINUTES = parseInt(process.env.POST_DELETE_WINDOW_MINUTES, 10) || 0;
+
 /**
- * Middleware to authorize post deletion (author or admin, without time limitation)
+ * Middleware to authorize post deletion (author or admin, with optional POST_DELETE_WINDOW_MINUTES guard)
  */
 const checkPostDeletionAuth = async (req, res, next) => {
   try {
@@ -96,6 +98,17 @@ const checkPostDeletionAuth = async (req, res, next) => {
       });
     }
 
+    if (!isAdmin && POST_DELETE_WINDOW_MINUTES > 0 && post.createdAt) {
+      const elapsedMinutes = (Date.now() - new Date(post.createdAt).getTime()) / (1000 * 60);
+      if (elapsedMinutes > POST_DELETE_WINDOW_MINUTES) {
+        return res.status(403).json({
+          success: false,
+          code: 'DELETE_WINDOW_EXPIRED',
+          message: `Posts can only be deleted within ${POST_DELETE_WINDOW_MINUTES} minutes of publishing.`
+        });
+      }
+    }
+
     req.post = post;
     next();
   } catch (error) {
@@ -110,5 +123,6 @@ const checkPostDeletionAuth = async (req, res, next) => {
 module.exports = {
   checkEditWindow,
   checkPostDeletionAuth,
-  POST_EDIT_WINDOW_MINUTES
+  POST_EDIT_WINDOW_MINUTES,
+  POST_DELETE_WINDOW_MINUTES
 };

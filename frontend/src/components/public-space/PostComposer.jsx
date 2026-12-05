@@ -39,19 +39,27 @@ export const PostComposer = ({ user, quota, postingQuota, onPostCreated, showToa
     ? (currentQuota.canPost ?? (isUnlimited || (remainingPosts !== null && remainingPosts > 0)))
     : true;
 
-  // Handle Image Selection
-  const handleImageSelect = (e) => {
+  const readAsDataURI = (file) =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('Failed to read file'));
+      reader.readAsDataURL(file);
+    });
+
+  // Handle Image Selection (uploads genuinely to /api/public-space/media/upload)
+  const handleImageSelect = async (e) => {
     setErrorMsg('');
     const files = Array.from(e.target.files || []);
     if (!files.length) return;
 
     if (mediaType === 'VIDEO') {
-      setErrorMsg('A post cannot mix image and video files. Clear the video first.');
+      setErrorMsg('A post cannot mix video and image files. Remove the video first.');
       return;
     }
 
-    if (mediaPreviews.length + files.length > 4) {
-      setErrorMsg('Maximum 4 images allowed per post.');
+    if (mediaUrls.length + files.length > 4) {
+      setErrorMsg('You can attach a maximum of 4 images per post.');
       return;
     }
 
@@ -59,35 +67,41 @@ export const PostComposer = ({ user, quota, postingQuota, onPostCreated, showToa
     const maxSizeBytes = 10 * 1024 * 1024; // 10MB
 
     const validPreviews = [];
-    const simulatedUrls = [];
+    const uploadedUrls = [];
 
-    for (const file of files) {
-      if (!allowedTypes.includes(file.type)) {
-        setErrorMsg(`Invalid image format (${file.name}). Allowed: JPG, PNG, WEBP, GIF.`);
-        return;
+    try {
+      for (const file of files) {
+        if (!allowedTypes.includes(file.type)) {
+          setErrorMsg(`Invalid image format (${file.name}). Allowed: JPG, PNG, WEBP, GIF.`);
+          return;
+        }
+        if (file.size > maxSizeBytes) {
+          setErrorMsg(`Image "${file.name}" exceeds the maximum allowed size of 10 MB.`);
+          return;
+        }
+
+        const dataUri = await readAsDataURI(file);
+        const upRes = await publicSpaceAPI.uploadPostMedia({
+          dataUri,
+          fileName: file.name,
+          mediaType: 'IMAGE'
+        });
+        validPreviews.push(URL.createObjectURL(file));
+        uploadedUrls.push(upRes.url);
       }
-      if (file.size > maxSizeBytes) {
-        setErrorMsg(`Image "${file.name}" exceeds the maximum allowed size of 10 MB.`);
-        return;
-      }
 
-      const previewUrl = URL.createObjectURL(file);
-      validPreviews.push(previewUrl);
-
-      // Create simulated Cloudinary asset URL for consistent CDN playback
-      const mockName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-      simulatedUrls.push(`https://res.cloudinary.com/vylo-demo/image/upload/v1/vylo/public_space/images/${Date.now()}_${mockName}`);
+      setMediaType('IMAGE');
+      setMediaPreviews((prev) => [...prev, ...validPreviews]);
+      setMediaUrls((prev) => [...prev, ...uploadedUrls]);
+    } catch (err) {
+      setErrorMsg(err.message || 'Image upload failed.');
     }
-
-    setMediaType('IMAGE');
-    setMediaPreviews((prev) => [...prev, ...validPreviews]);
-    setMediaUrls((prev) => [...prev, ...simulatedUrls]);
 
     if (imageInputRef.current) imageInputRef.current.value = '';
   };
 
-  // Handle Video Selection
-  const handleVideoSelect = (e) => {
+  // Handle Video Selection (uploads genuinely to /api/public-space/media/upload)
+  const handleVideoSelect = async (e) => {
     setErrorMsg('');
     const file = e.target.files?.[0];
     if (!file) return;
@@ -98,24 +112,31 @@ export const PostComposer = ({ user, quota, postingQuota, onPostCreated, showToa
     }
 
     const allowedTypes = ['video/mp4', 'video/webm'];
-    const maxSizeBytes = 100 * 1024 * 1024; // 100MB
+    const maxSizeBytes = 18 * 1024 * 1024; // safe upload limit matching express 25mb JSON body
 
     if (!allowedTypes.includes(file.type)) {
       setErrorMsg(`Invalid video format (${file.name}). Allowed: MP4, WEBM.`);
       return;
     }
     if (file.size > maxSizeBytes) {
-      setErrorMsg(`Video "${file.name}" exceeds the maximum allowed size of 100 MB.`);
+      setErrorMsg(`Video "${file.name}" exceeds the 18 MB upload limit.`);
       return;
     }
 
-    const previewUrl = URL.createObjectURL(file);
-    const mockName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const simulatedUrl = `https://res.cloudinary.com/vylo-demo/video/upload/v1/vylo/public_space/videos/${Date.now()}_${mockName}`;
-
-    setMediaType('VIDEO');
-    setMediaPreviews([previewUrl]);
-    setMediaUrls([simulatedUrl]);
+    try {
+      const dataUri = await readAsDataURI(file);
+      const upRes = await publicSpaceAPI.uploadPostMedia({
+        dataUri,
+        fileName: file.name,
+        mediaType: 'VIDEO'
+      });
+      const previewUrl = URL.createObjectURL(file);
+      setMediaType('VIDEO');
+      setMediaPreviews([previewUrl]);
+      setMediaUrls([upRes.url]);
+    } catch (err) {
+      setErrorMsg(err.message || 'Video upload failed.');
+    }
 
     if (videoInputRef.current) videoInputRef.current.value = '';
   };

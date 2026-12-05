@@ -159,89 +159,60 @@ export const PostComments = ({ postId, postAuthorId, currentUser, onCommentCount
         </div>
       ) : (
         <div className="ps-comments-list">
-          {rootComments.map((comment) => {
-            const replies = getRepliesFor(comment._id);
-            const isCommentAuthor = currentUser && (comment.author?._id || comment.author)?.toString() === currentUser._id?.toString();
-            const isPostOwner = currentUser && postAuthorId && postAuthorId.toString() === currentUser._id?.toString();
-            const canDelete = isCommentAuthor || isPostOwner;
-            const authorName = comment.author?.name || 'Community Member';
+          {(() => {
+            const currentUid = (currentUser?._id || currentUser?.id)?.toString() || null;
+            const isPostOwner = Boolean(currentUid && postAuthorId && postAuthorId.toString() === currentUid);
 
-            return (
-              <div key={comment._id} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {/* Root Comment */}
-                <div className="ps-comment-item">
-                  <div className="ps-avatar-circle small">
-                    {authorName[0]?.toUpperCase() || 'U'}
-                  </div>
-                  <div className="ps-comment-bubble">
-                    <div className="ps-comment-header">
-                      <span className="ps-comment-author">{authorName}</span>
-                      <span className="ps-comment-time">{formatTimeAgo(comment.createdAt)}</span>
-                    </div>
-                    <div className="ps-comment-body">{comment.content}</div>
+            const renderNode = (comment, depth = 0) => {
+              const replies = getRepliesFor(comment._id);
+              const isCommentAuthor = Boolean(currentUid && (comment.author?._id || comment.author)?.toString() === currentUid);
+              const canDelete = isCommentAuthor || isPostOwner;
+              const authorName = comment.author?.name || 'Community Member';
 
-                    <div className="ps-comment-actions">
-                      {currentUser && (
-                        <button
-                          type="button"
-                          className="ps-reply-btn"
-                          onClick={() => setReplyingTo({ _id: comment._id, authorName })}
-                        >
-                          Reply
-                        </button>
-                      )}
-                      {canDelete && (
-                        <button
-                          type="button"
-                          className="ps-del-comment-btn"
-                          onClick={() => handleDeleteComment(comment._id)}
-                          title="Delete comment"
-                        >
-                          <Trash2 size={12} style={{ display: 'inline', marginRight: '3px' }} />
-                          Delete
-                        </button>
-                      )}
+              return (
+                <div key={comment._id} style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginLeft: depth > 0 ? Math.min(depth * 24, 72) : 0 }}>
+                  <div className={`ps-comment-item ${depth > 0 ? 'ps-threaded-reply' : ''}`} style={depth > 0 ? { marginLeft: 0 } : undefined}>
+                    <div className="ps-avatar-circle small" style={depth > 0 ? { width: 28, height: 28, fontSize: '0.75rem' } : undefined}>
+                      {authorName[0]?.toUpperCase() || 'U'}
+                    </div>
+                    <div className="ps-comment-bubble">
+                      <div className="ps-comment-header">
+                        <span className="ps-comment-author">{authorName}</span>
+                        <span className="ps-comment-time">{formatTimeAgo(comment.createdAt)}</span>
+                      </div>
+                      <div className="ps-comment-body">{comment.content}</div>
+
+                      <div className="ps-comment-actions">
+                        {currentUser && (
+                          <button
+                            type="button"
+                            className="ps-reply-btn"
+                            onClick={() => setReplyingTo({ _id: comment._id, authorName })}
+                          >
+                            Reply
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            className="ps-del-comment-btn"
+                            onClick={() => handleDeleteComment(comment._id)}
+                            title="Delete comment"
+                          >
+                            <Trash2 size={12} style={{ display: 'inline', marginRight: '3px' }} />
+                            Delete
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
+                  {replies.map((reply) => renderNode(reply, depth + 1))}
                 </div>
+              );
+            };
 
-                {/* Nested Threaded Replies */}
-                {replies.map((reply) => {
-                  const isReplyAuthor = currentUser && (reply.author?._id || reply.author)?.toString() === currentUser._id?.toString();
-                  const canDeleteReply = isReplyAuthor || isPostOwner;
-                  const replyAuthorName = reply.author?.name || 'Community Member';
-
-                  return (
-                    <div key={reply._id} className="ps-comment-item ps-threaded-reply">
-                      <div className="ps-avatar-circle small" style={{ width: 28, height: 28, fontSize: '0.75rem' }}>
-                        {replyAuthorName[0]?.toUpperCase() || 'U'}
-                      </div>
-                      <div className="ps-comment-bubble">
-                        <div className="ps-comment-header">
-                          <span className="ps-comment-author">{replyAuthorName}</span>
-                          <span className="ps-comment-time">{formatTimeAgo(reply.createdAt)}</span>
-                        </div>
-                        <div className="ps-comment-body">{reply.content}</div>
-
-                        <div className="ps-comment-actions">
-                          {canDeleteReply && (
-                            <button
-                              type="button"
-                              className="ps-del-comment-btn"
-                              onClick={() => handleDeleteComment(reply._id)}
-                            >
-                              <Trash2 size={12} style={{ display: 'inline', marginRight: '3px' }} />
-                              Delete
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
+            return rootComments.map((comment) => renderNode(comment, 0));
+          })()}
         </div>
       )}
     </div>

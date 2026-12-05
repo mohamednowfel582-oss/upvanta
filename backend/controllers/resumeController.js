@@ -4,24 +4,38 @@
  * version history, and strict user ownership verification (IDOR protection).
  */
 
+const mongoose = require('mongoose');
 const Resume = require('../models/Resume');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ALLOWED_TEMPLATES = ['classic', 'modern', 'minimal'];
+const ALLOWED_FONTS = ['helvetica', 'times', 'courier'];
+
+function normalizeCustomization(raw = {}) {
+  const tpl = raw && ALLOWED_TEMPLATES.includes(raw.template) ? raw.template : 'classic';
+  const font = raw && ALLOWED_FONTS.includes(raw.font) ? raw.font : 'helvetica';
+  const color = raw && /^#[0-9a-fA-F]{6}$/.test(String(raw.accentColor || '')) ? raw.accentColor : '#1769E0';
+  return { template: tpl, font, accentColor: color };
+}
 
 function buildSnapshotPayload(data = {}) {
   return {
     title: data.title ? String(data.title).trim() : 'My Professional Resume',
     targetRole: data.targetRole ? String(data.targetRole).trim() : 'Software Engineer',
     personalInfo: data.personalInfo || {},
+    careerObjective: data.careerObjective ? String(data.careerObjective).trim() : '',
     summary: data.summary ? String(data.summary).trim() : '',
     education: Array.isArray(data.education) ? data.education : [],
     skills: data.skills || [],
     experience: Array.isArray(data.experience) ? data.experience : [],
+    internships: Array.isArray(data.internships) ? data.internships : [],
     projects: Array.isArray(data.projects) ? data.projects : [],
     certifications: Array.isArray(data.certifications) ? data.certifications : [],
     achievements: Array.isArray(data.achievements) ? data.achievements : [],
     languages: Array.isArray(data.languages) ? data.languages : [],
-    customSections: Array.isArray(data.customSections) ? data.customSections : []
+    references: Array.isArray(data.references) ? data.references : [],
+    customSections: Array.isArray(data.customSections) ? data.customSections : [],
+    customization: normalizeCustomization(data.customization)
   };
 }
 
@@ -35,15 +49,19 @@ exports.createResume = async (req, res) => {
       title,
       targetRole,
       personalInfo,
+      careerObjective,
       summary,
       education,
       skills,
       experience,
+      internships,
       projects,
       certifications,
       achievements,
       languages,
+      references,
       customSections,
+      customization,
       isDefault
     } = req.body || {};
 
@@ -95,10 +113,13 @@ exports.createResume = async (req, res) => {
       location: personalInfo.location ? personalInfo.location.trim() : '',
       linkedin: personalInfo.linkedin ? personalInfo.linkedin.trim() : '',
       github: personalInfo.github ? personalInfo.github.trim() : '',
-      portfolio: personalInfo.portfolio ? personalInfo.portfolio.trim() : ''
+      portfolio: personalInfo.portfolio ? personalInfo.portfolio.trim() : '',
+      profilePhoto: personalInfo.profilePhoto ? String(personalInfo.profilePhoto).trim() : '',
+      socialLinks: Array.isArray(personalInfo.socialLinks) ? personalInfo.socialLinks : []
     };
+    const normalizedCustomization = normalizeCustomization(customization);
 
-    // Build initial version snapshot (including customSections)
+    // Build initial version snapshot (including customSections, internships, references, objective, customization)
     const initialSnapshot = {
       version: 1,
       savedAt: new Date(),
@@ -107,15 +128,19 @@ exports.createResume = async (req, res) => {
         title: title.trim(),
         targetRole: targetRole ? targetRole.trim() : 'Software Engineer',
         personalInfo: normalizedPersonalInfo,
+        careerObjective: careerObjective ? careerObjective.trim() : '',
         summary: summary ? summary.trim() : '',
         education,
         skills,
         experience,
+        internships,
         projects,
         certifications,
         achievements,
         languages,
-        customSections
+        references,
+        customSections,
+        customization: normalizedCustomization
       })
     };
 
@@ -126,15 +151,19 @@ exports.createResume = async (req, res) => {
       isDefault: shouldBeDefault,
       version: 1,
       personalInfo: normalizedPersonalInfo,
+      careerObjective: careerObjective ? careerObjective.trim() : '',
       summary: summary ? summary.trim() : '',
       education: Array.isArray(education) ? education : [],
       skills: skills || [],
       experience: Array.isArray(experience) ? experience : [],
+      internships: Array.isArray(internships) ? internships : [],
       projects: Array.isArray(projects) ? projects : [],
       certifications: Array.isArray(certifications) ? certifications : [],
       achievements: Array.isArray(achievements) ? achievements : [],
       languages: Array.isArray(languages) ? languages : [],
+      references: Array.isArray(references) ? references : [],
       customSections: Array.isArray(customSections) ? customSections : [],
+      customization: normalizedCustomization,
       versionHistory: [initialSnapshot]
     });
 
@@ -147,8 +176,7 @@ exports.createResume = async (req, res) => {
     console.error('Error creating resume:', error);
     return res.status(500).json({
       success: false,
-      message: 'Failed to create resume.',
-      error: error.message
+      message: 'Failed to create resume.'
     });
   }
 };
@@ -245,15 +273,19 @@ exports.updateResume = async (req, res) => {
       title,
       targetRole,
       personalInfo,
+      careerObjective,
       summary,
       education,
       skills,
       experience,
+      internships,
       projects,
       certifications,
       achievements,
       languages,
+      references,
       customSections,
+      customization,
       isDefault,
       changeSummary
     } = req.body || {};
@@ -313,15 +345,19 @@ exports.updateResume = async (req, res) => {
         email: personalInfo.email !== undefined ? String(personalInfo.email).trim().toLowerCase() : resume.personalInfo.email
       };
     }
+    if (careerObjective !== undefined) resume.careerObjective = String(careerObjective).trim();
     if (summary !== undefined) resume.summary = String(summary).trim();
     if (education !== undefined) resume.education = Array.isArray(education) ? education : [];
     if (skills !== undefined) resume.skills = skills;
     if (experience !== undefined) resume.experience = Array.isArray(experience) ? experience : [];
+    if (internships !== undefined) resume.internships = Array.isArray(internships) ? internships : [];
     if (projects !== undefined) resume.projects = Array.isArray(projects) ? projects : [];
     if (certifications !== undefined) resume.certifications = Array.isArray(certifications) ? certifications : [];
     if (achievements !== undefined) resume.achievements = Array.isArray(achievements) ? achievements : [];
     if (languages !== undefined) resume.languages = Array.isArray(languages) ? languages : [];
+    if (references !== undefined) resume.references = Array.isArray(references) ? references : [];
     if (customSections !== undefined) resume.customSections = Array.isArray(customSections) ? customSections : [];
+    if (customization !== undefined) resume.customization = normalizeCustomization(customization);
 
     // Handle default selection
     if (isDefault === true && !resume.isDefault) {
@@ -360,8 +396,7 @@ exports.updateResume = async (req, res) => {
     console.error('Error updating resume:', error);
     return res.status(500).json({
       success: false,
-      message: 'Failed to update resume.',
-      error: error.message
+      message: 'Failed to update resume.'
     });
   }
 };

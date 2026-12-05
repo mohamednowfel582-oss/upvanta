@@ -2,7 +2,8 @@ const Post = require('../models/Post');
 const PostComment = require('../models/PostComment');
 const Notification = require('../models/Notification');
 const User = require('../models/User');
-const { canUserViewPost, parseContentTags, resolveMentionedUserIds } = require('../utils/postSecurity');
+const mongoose = require('mongoose');
+const { checkPostDuplicate, canUserViewPost, parseContentTags, resolveMentionedUserIds } = require('../utils/postSecurity');
 
 /**
  * 1. Toggle Like on Post
@@ -232,15 +233,24 @@ exports.deleteComment = async (req, res) => {
       });
     }
 
+    let deletedCount = 1;
+    if (PostComment.find) {
+      const replies = await PostComment.find({ parentCommentId: commentId });
+      if (Array.isArray(replies) && replies.length > 0) {
+        deletedCount += replies.length;
+        await PostComment.deleteMany({ parentCommentId: commentId });
+      }
+    }
+
     if (PostComment.findByIdAndDelete) {
       await PostComment.findByIdAndDelete(commentId);
     } else {
       await PostComment.deleteMany({ _id: commentId });
     }
 
-    // Decrement post commentsCount
+    // Decrement post commentsCount accurately
     if (post) {
-      await Post.findByIdAndUpdate(post._id, { $inc: { commentsCount: -1 } });
+      await Post.findByIdAndUpdate(post._id, { $inc: { commentsCount: -deletedCount } });
     }
 
     return res.status(200).json({
@@ -330,7 +340,7 @@ exports.sharePost = async (req, res) => {
   try {
     const originalPostId = req.params.id;
     const commentary = (req.body && (req.body.commentary !== undefined ? req.body.commentary : req.body.content)) || '';
-    const privacy = (req.body && req.body.privacy) || 'PUBLIC';
+    const requestedPrivacy = (req.body && req.body.privacy) || 'PUBLIC';
 
     const originalPost = await Post.findById(originalPostId);
     if (!originalPost) {
@@ -347,6 +357,16 @@ exports.sharePost = async (req, res) => {
         message: 'You cannot share a post you do not have permission to view.'
       });
     }
+
+    // Never leak FRIENDS_ONLY or PRIVATE posts into PUBLIC shares
+    let privacy = requestedPrivacy;
+    if (originalPost.privacy === 'PRIVATE') {
+      privacy = 'PRIVATE';
+    } else if (originalPost.privacy === 'FRIENDS_ONLY' && privacy === 'PUBLIC') {
+      privacy = 'FRIENDS_ONLY';
+    }
+
+    const idempotencyKey = await checkPostDuplicate(Post, req.user._id, commentary || `share:${originalPostId}`, originalPost.mediaUrls || []);
 
     const { hashtags, mentions } = parseContentTags(commentary);
     const mentionedUserIds = await resolveMentionedUserIds(mentions);
@@ -368,8 +388,25 @@ exports.sharePost = async (req, res) => {
       hashtags,
       mentions: mentionedUserIds,
       privacy,
-      friendCountAtCreation: req.postingQuota ? req.postingQuota.friendCount : 0
+      friendCountAtCreation: req.postingQuota ? req.postingQuota.friendCount : 0,
+      idempotencyKey
     });
+
+    // Notify mentioned users in commentary
+    if (mentionedUserIds.length > 0) {
+      for (const mentionedId of mentionedUserIds) {
+        if (mentionedId.toString() !== req.user._id.toString()) {
+          await Notification.create({
+            recipient: mentionedId,
+            sender: req.user._id,
+            type: 'POST_MENTION',
+            entityId: sharedPost._id,
+            entityModel: 'Post',
+            message: `${req.user.name || 'Someone'} mentioned you in a shared post.`
+          });
+        }
+      }
+    }
 
     // Increment original post shares count
     await Post.findByIdAndUpdate(originalPostId, { $inc: { sharesCount: 1 } });

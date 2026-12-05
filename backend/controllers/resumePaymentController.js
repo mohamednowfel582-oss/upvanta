@@ -975,7 +975,8 @@ exports.getResumePaymentHistory = async (req, res) => {
       invoiceNumber: p.invoiceNumber,
       paymentTime: p.paymentTime || p.createdAt,
       pdfGenerated: p.pdfGenerated,
-      pdfDownloadCount: p.pdfDownloadCount
+      pdfDownloadCount: p.pdfDownloadCount,
+      downloadHistory: Array.isArray(p.downloadHistory) ? p.downloadHistory : []
     }));
 
     return res.status(200).json({
@@ -988,6 +989,80 @@ exports.getResumePaymentHistory = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve resume payment history.'
+    });
+  }
+};
+
+/**
+ * 8. Retrieve / Download PDF Invoice for any historical resume payment (strict ownership check)
+ * @route GET /api/resumes/payments/:paymentId/invoice
+ */
+exports.downloadResumePaymentInvoice = async (req, res) => {
+  try {
+    const payment = await ResumePayment.findById(req.params.paymentId);
+    if (!payment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Resume payment record not found.'
+      });
+    }
+
+    if (payment.userId.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied: You are not authorized to access this invoice.'
+      });
+    }
+
+    if (payment.status !== 'SUCCESS') {
+      return res.status(400).json({
+        success: false,
+        message: 'Invoices are only issued for successful payments.'
+      });
+    }
+
+    const { buildInvoicePDFBuffer } = require('../services/invoiceService');
+    const resume = await Resume.findById(payment.resumeId);
+    const syntheticInvoice = {
+      invoiceId: payment.invoiceNumber || `INV-RES-${payment._id.toString().slice(-6).toUpperCase()}`,
+      invoiceDate: payment.paymentTime || payment.createdAt,
+      invoiceDateIST: new Date(payment.paymentTime || payment.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST',
+      user: {
+        id: req.user._id,
+        name: req.user.name || 'Candidate',
+        email: req.user.email,
+        mobile: req.user.mobile || ''
+      },
+      plan: {
+        id: 'RESUME_UNLOCK',
+        name: `ATS Resume PDF (${resume?.title || 'Resume'} v${payment.resumeVersion})`,
+        monthlyLimit: '1 Version Unlock'
+      },
+      amount: payment.amount,
+      currency: payment.currency || 'INR',
+      paymentDetails: {
+        orderId: payment.orderId,
+        paymentId: payment.paymentId,
+        method: 'razorpay_test',
+        status: 'PAID'
+      },
+      billingPeriod: {
+        start: payment.paymentTime || payment.createdAt,
+        end: payment.paymentTime || payment.createdAt
+      },
+      notes: 'UPVANTA Premium ATS Resume Unlock Receipt.'
+    };
+
+    const pdfBuffer = buildInvoicePDFBuffer(syntheticInvoice);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="UPVANTA-Resume-Invoice-${syntheticInvoice.invoiceId}.pdf"`);
+    res.setHeader('Content-Length', pdfBuffer.length);
+    return res.status(200).send(pdfBuffer);
+  } catch (error) {
+    console.error('Error downloading resume invoice PDF:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to generate resume invoice PDF.'
     });
   }
 };

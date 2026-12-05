@@ -55,8 +55,28 @@ function wrapText(text, maxChars = 88) {
   return lines;
 }
 
+function hexToPdfRgb(hex = '#1769E0') {
+  const clean = String(hex || '').replace('#', '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return '0.09 0.41 0.88';
+  const r = (parseInt(clean.slice(0, 2), 16) / 255).toFixed(2);
+  const g = (parseInt(clean.slice(2, 4), 16) / 255).toFixed(2);
+  const b = (parseInt(clean.slice(4, 6), 16) / 255).toFixed(2);
+  return `${r} ${g} ${b}`;
+}
+
+function getPdfFonts(fontKey = 'helvetica') {
+  switch (String(fontKey || 'helvetica').toLowerCase()) {
+    case 'times':
+      return { regular: '/Times-Roman', bold: '/Times-Bold' };
+    case 'courier':
+      return { regular: '/Courier', bold: '/Courier-Bold' };
+    default:
+      return { regular: '/Helvetica', bold: '/Helvetica-Bold' };
+  }
+}
+
 /**
- * Generates an ATS-compliant, single/multi-page PDF 1.4 document with all 10 resume sections
+ * Generates an ATS-compliant, single/multi-page PDF 1.4 document with all resume sections & customization
  * @param {object} resume - Resume document
  * @param {object} [options]
  * @returns {Buffer} PDF binary buffer
@@ -65,6 +85,10 @@ function generateATSResumePDF(resume, options = {}) {
   const pInfo = resume.personalInfo || {};
   const fullName = pInfo.fullName || 'Candidate Name';
   const targetRole = resume.targetRole || resume.title || '';
+  const custom = resume.customization || {};
+  const templateStyle = custom.template || 'classic';
+  const rgbColor = hexToPdfRgb(custom.accentColor || '#1769E0');
+  const pdfFonts = getPdfFonts(custom.font || 'helvetica');
 
   const pages = [[]];
   let currentCommands = pages[0];
@@ -99,11 +123,12 @@ function generateATSResumePDF(resume, options = {}) {
 
   const printSectionHeader = (title) => {
     ensureSpace(44);
-    currentY -= 16;
+    currentY -= templateStyle === 'minimal' ? 14 : 16;
     printText('F2', 11, leftX, currentY, title.toUpperCase());
     currentY -= 4;
     endTextBlock();
-    currentCommands.push(`0.5 w 0.2 0.2 0.2 RG ${leftX} ${currentY} m 562 ${currentY} l S`);
+    const ruleWidth = templateStyle === 'modern' ? '1.2' : '0.6';
+    currentCommands.push(`${ruleWidth} w ${rgbColor} RG ${leftX} ${currentY} m 562 ${currentY} l S`);
     startTextBlock();
     currentY -= 13;
   };
@@ -136,6 +161,12 @@ function generateATSResumePDF(resume, options = {}) {
   if (pInfo.linkedin) contactParts.push(pInfo.linkedin.replace(/^https?:\/\/(www\.)?/, ''));
   if (pInfo.github) contactParts.push(pInfo.github.replace(/^https?:\/\/(www\.)?/, ''));
   if (pInfo.portfolio) contactParts.push(pInfo.portfolio.replace(/^https?:\/\/(www\.)?/, ''));
+  if (Array.isArray(pInfo.socialLinks)) {
+    pInfo.socialLinks.forEach((s) => {
+      if (s && s.url) contactParts.push(`${s.platform ? s.platform + ': ' : ''}${String(s.url).replace(/^https?:\/\/(www\.)?/, '')}`);
+    });
+  }
+  if (pInfo.profilePhoto) contactParts.push('[Profile Photo Included]');
 
   const contactLine = contactParts.join('  |  ');
   if (contactLine) {
@@ -146,7 +177,18 @@ function generateATSResumePDF(resume, options = {}) {
     }
   }
 
-  // 2. Professional Summary
+  // 2A. Career Objective (optional)
+  if (resume.careerObjective && resume.careerObjective.trim()) {
+    printSectionHeader('Career Objective');
+    const objLines = wrapText(resume.careerObjective.trim(), 90);
+    for (const line of objLines) {
+      ensureSpace(14);
+      printText('F1', 9, leftX, currentY, line);
+      currentY -= 12;
+    }
+  }
+
+  // 2B. Professional Summary
   if (resume.summary && resume.summary.trim()) {
     printSectionHeader('Professional Summary');
     const summaryLines = wrapText(resume.summary.trim(), 90);
@@ -234,6 +276,30 @@ function generateATSResumePDF(resume, options = {}) {
   }
 
   // 5. Education
+  if (Array.isArray(resume.internships) && resume.internships.length > 0) {
+    printSectionHeader('Internships');
+    for (const intern of resume.internships) {
+      ensureSpace(32);
+      const dates = [intern.startDate, intern.current ? 'Present' : intern.endDate].filter(Boolean).join(' - ');
+      const dateLoc = [dates, intern.location].filter(Boolean).join(' | ');
+      const roleCompany = `${intern.role || 'Intern'} - ${intern.company || 'Organization'}`;
+      printText('F2', 9.5, leftX, currentY, roleCompany);
+      if (dateLoc) {
+        printText('F1', 8.5, 375, currentY, dateLoc.slice(0, 38));
+      }
+      currentY -= 13;
+      if (intern.description && intern.description.trim()) {
+        printBulletBlock(intern.description, 10, 84);
+      }
+      if (Array.isArray(intern.highlights)) {
+        for (const hl of intern.highlights) {
+          if (hl && hl.trim()) printBulletBlock(hl, 10, 84);
+        }
+      }
+      currentY -= 4;
+    }
+  }
+
   if (Array.isArray(resume.education) && resume.education.length > 0) {
     printSectionHeader('Education');
     for (const edu of resume.education) {
@@ -349,7 +415,23 @@ function generateATSResumePDF(resume, options = {}) {
     }
   }
 
-  // 10. Custom Sections
+  // 10. References
+  if (Array.isArray(resume.references) && resume.references.length > 0) {
+    printSectionHeader('References');
+    for (const ref of resume.references) {
+      ensureSpace(22);
+      const refTitle = [ref.name, ref.designation, ref.organization].filter(Boolean).join(' — ');
+      printText('F2', 9, leftX + 6, currentY, refTitle || 'Reference');
+      currentY -= 11;
+      const refContact = [ref.email, ref.phone, ref.relationship].filter(Boolean).join(' | ');
+      if (refContact) {
+        printText('F1', 8.5, leftX + 10, currentY, refContact);
+        currentY -= 12;
+      }
+    }
+  }
+
+  // 11. Custom Sections
   if (Array.isArray(resume.customSections) && resume.customSections.length > 0) {
     for (const sec of resume.customSections) {
       if (!sec || (!sec.heading && !sec.content && (!Array.isArray(sec.items) || sec.items.length === 0))) {
@@ -379,7 +461,7 @@ function generateATSResumePDF(resume, options = {}) {
   const totalPages = pages.length;
   const generatedDate = new Date().toISOString().slice(0, 10);
   pages.forEach((pageCmds, pageIdx) => {
-    const footerText = `VYLO Premium Resume Builder | ATS Verified | Version ${resume.version || 1} | Page ${pageIdx + 1} of ${totalPages} | Generated ${generatedDate}`;
+    const footerText = `UPVANTA Premium Resume Builder | ATS Verified | Version ${resume.version || 1} | Page ${pageIdx + 1} of ${totalPages} | Generated ${generatedDate}`;
     pageCmds.push('BT');
     pageCmds.push('/F1 7.5 Tf');
     pageCmds.push(`${leftX} 30 Td`);
@@ -389,16 +471,14 @@ function generateATSResumePDF(resume, options = {}) {
   });
 
   // Build Multi-Page PDF 1.4 Object Structure
-  // Obj 1: Catalog, Obj 2: Pages, Obj 3: Font F1, Obj 4: Font F2
-  // Followed by pairs of (Page Obj, Content Stream Obj)
   const objects = [];
   const firstPageObjNum = 5;
   const kidsRefs = pages.map((_, idx) => `${firstPageObjNum + idx * 2} 0 R`).join(' ');
 
   objects.push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj');
   objects.push(`2 0 obj\n<< /Type /Pages /Kids [${kidsRefs}] /Count ${totalPages} >>\nendobj`);
-  objects.push('3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj');
-  objects.push('4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj');
+  objects.push(`3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont ${pdfFonts.regular} >>\nendobj`);
+  objects.push(`4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont ${pdfFonts.bold} >>\nendobj`);
 
   pages.forEach((pageCmds, idx) => {
     const pageObjNum = firstPageObjNum + idx * 2;

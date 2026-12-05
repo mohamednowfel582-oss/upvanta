@@ -17,6 +17,7 @@ import { PostCard } from './PostCard';
 
 export const UserProfileModal = ({
   targetUser,
+  currentUser,
   currentUserId,
   onClose,
   showToast,
@@ -26,6 +27,9 @@ export const UserProfileModal = ({
   const [loadingPosts, setLoadingPosts] = useState(false);
   const [followersCount, setFollowersCount] = useState(0);
   const [followingCount, setFollowingCount] = useState(0);
+  const [followersList, setFollowersList] = useState([]);
+  const [followingList, setFollowingList] = useState([]);
+  const [socialListView, setSocialListView] = useState(null); // 'followers' | 'following' | null
   const [isFollowing, setIsFollowing] = useState(false);
   const [friendStatus, setFriendStatus] = useState('none'); // 'none' | 'pending' | 'friends'
   const [actionLoading, setActionLoading] = useState(false);
@@ -46,6 +50,8 @@ export const UserProfileModal = ({
 
         setFollowersCount(followersRes.count || 0);
         setFollowingCount(followingRes.count || 0);
+        setFollowersList(followersRes.followers || []);
+        setFollowingList(followingRes.following || []);
 
         // Check if current user is in followers list
         if (followersRes.followers && currentUserId) {
@@ -295,20 +301,56 @@ export const UserProfileModal = ({
             </div>
 
             {/* Social stats */}
-            <div style={{ display: 'flex', gap: '20px', fontSize: '0.86rem' }}>
-              <div>
-                <strong style={{ color: 'var(--text-primary)' }}>{followersCount}</strong>{' '}
+            <div style={{ display: 'flex', gap: '20px', fontSize: '0.86rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => setSocialListView((v) => (v === 'followers' ? null : 'followers'))}
+                style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'inherit', fontSize: 'inherit' }}
+              >
+                <strong style={{ color: 'var(--brand-primary)' }}>{followersCount}</strong>{' '}
                 <span style={{ color: 'var(--text-muted)' }}>Followers</span>
-              </div>
-              <div>
-                <strong style={{ color: 'var(--text-primary)' }}>{followingCount}</strong>{' '}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSocialListView((v) => (v === 'following' ? null : 'following'))}
+                style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'inherit', fontSize: 'inherit' }}
+              >
+                <strong style={{ color: 'var(--brand-primary)' }}>{followingCount}</strong>{' '}
                 <span style={{ color: 'var(--text-muted)' }}>Following</span>
-              </div>
+              </button>
               <div>
                 <strong style={{ color: 'var(--text-primary)' }}>{profilePosts.length}</strong>{' '}
                 <span style={{ color: 'var(--text-muted)' }}>Posts</span>
               </div>
             </div>
+
+            {socialListView && (
+              <div style={{ marginTop: 12, padding: 12, background: 'var(--bg-elevated)', border: '1px solid var(--border-color)', borderRadius: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <strong style={{ fontSize: '0.84rem' }}>
+                    {socialListView === 'followers' ? `Followers (${followersList.length})` : `Following (${followingList.length})`}
+                  </strong>
+                  <button type="button" onClick={() => setSocialListView(null)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '0.78rem' }}>
+                    Close
+                  </button>
+                </div>
+                {(socialListView === 'followers' ? followersList : followingList).length === 0 ? (
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>No users to display yet.</div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 150, overflowY: 'auto' }}>
+                    {(socialListView === 'followers' ? followersList : followingList).map((entry, idx) => {
+                      const person = entry.follower || entry.following || entry;
+                      return (
+                        <div key={person?._id || idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.82rem' }}>
+                          <span style={{ fontWeight: 600 }}>{person?.name || 'Member'}</span>
+                          <span style={{ color: 'var(--text-muted)' }}>{person?.channelName || ''}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* User's Posts Feed */}
@@ -347,7 +389,7 @@ export const UserProfileModal = ({
                 <PostCard
                   key={post._id}
                   post={post}
-                  currentUserId={currentUserId}
+                  currentUser={currentUser || (currentUserId ? { _id: currentUserId, id: currentUserId } : null)}
                   onPostUpdated={(updated) => {
                     setProfilePosts((prev) =>
                       prev.map((p) => (p._id === updated._id ? updated : p))

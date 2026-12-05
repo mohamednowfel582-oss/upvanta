@@ -8,7 +8,8 @@ import {
   Bell,
   Sparkles,
   Crown,
-  FileText
+  FileText,
+  Flame
 } from 'lucide-react';
 
 import { Link } from '../../Router';
@@ -32,6 +33,11 @@ export const SidebarNav = ({
       id: 'friends-following',
       label: t('publicSpace.friendsFollowing'),
       icon: Users
+    },
+    {
+      id: 'trending',
+      label: t('publicSpace.trending'),
+      icon: Flame
     },
     {
       id: 'my-posts',

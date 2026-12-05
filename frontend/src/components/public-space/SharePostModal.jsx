@@ -4,11 +4,11 @@ import { publicSpaceAPI } from '../../services/api';
 
 export const SharePostModal = ({ post, onClose, onPostShared, showToast }) => {
   const [commentary, setCommentary] = useState('');
-  const [privacy, setPrivacy] = useState('PUBLIC');
+  const [privacy, setPrivacy] = useState(post?.privacy === 'FRIENDS_ONLY' ? 'FRIENDS_ONLY' : 'PUBLIC');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const originalAuthorName = post?.author?.name || 'Community Member';
+  const originalAuthorName = post?.authorDetails?.name || post?.author?.name || 'Community Member';
 
   const handleShare = async (e) => {
     e.preventDefault();

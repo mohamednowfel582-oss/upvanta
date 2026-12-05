@@ -245,7 +245,7 @@ export const LoginActivitySection = ({ limit = 50 }) => {
                           {item.browser || item.browserName}
                         </div>
                         <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                          {item.deviceType}
+                          {item.deviceType}{item.deviceModel ? ` • ${item.deviceModel}` : ''}
                         </div>
                       </div>
                     </div>

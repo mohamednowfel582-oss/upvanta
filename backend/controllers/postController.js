@@ -1,17 +1,104 @@
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const mongoose = require('mongoose');
 const Post = require('../models/Post');
 const PostComment = require('../models/PostComment');
 const PostReport = require('../models/PostReport');
 const Notification = require('../models/Notification');
 const User = require('../models/User');
 const Friendship = require('../models/Friendship');
-const { deleteMedia, extractCloudinaryPublicId } = require('../services/cloudinaryService');
+const { uploadImage, uploadVideo, deleteMedia, extractCloudinaryPublicId } = require('../services/cloudinaryService');
+const { validateImage, validateVideo } = require('../middleware/mediaValidationMiddleware');
 const {
   checkPostDuplicate,
   canUserViewPost,
   parseContentTags,
-  resolveMentionedUserIds
+  resolveMentionedUserIds,
+  validatePostAntiSpam
 } = require('../utils/postSecurity');
 const { getUserPostingQuota } = require('../middleware/postingLimitMiddleware');
+
+const PUBLIC_SPACE_UPLOADS_DIR = path.join(__dirname, '../uploads/public-space');
+
+/**
+ * 0. Upload genuine image/video media file (validated base64 data URI -> disk / Cloudinary)
+ * @route POST /api/public-space/media/upload
+ */
+exports.uploadPostMedia = async (req, res) => {
+  try {
+    const { dataUri, fileName = 'upload', mediaType = 'IMAGE' } = req.body || {};
+
+    if (!dataUri || typeof dataUri !== 'string' || !dataUri.startsWith('data:')) {
+      return res.status(400).json({
+        success: false,
+        message: 'A valid base64 dataUri file payload is required.'
+      });
+    }
+
+    const match = dataUri.match(/^data:([^;]+);base64,(.+)$/);
+    if (!match) {
+      return res.status(400).json({
+        success: false,
+        message: 'Malformed media file encoding.'
+      });
+    }
+
+    const mimetype = match[1].toLowerCase();
+    const buffer = Buffer.from(match[2], 'base64');
+    const fileDescriptor = { mimetype, size: buffer.length, originalname: fileName };
+
+    const isVideo = String(mediaType).toUpperCase() === 'VIDEO' || mimetype.startsWith('video/');
+    const check = isVideo ? validateVideo(fileDescriptor) : validateImage(fileDescriptor);
+    if (!check.isValid) {
+      return res.status(400).json({
+        success: false,
+        message: check.message
+      });
+    }
+
+    // Deduplicate identical binary uploads by SHA-256 digest
+    const hash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 24);
+    const ext = path.extname(fileName) || (mimetype.split('/')[1] ? `.${mimetype.split('/')[1]}` : isVideo ? '.mp4' : '.png');
+
+    if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET) {
+      const result = isVideo ? await uploadVideo(dataUri) : await uploadImage(dataUri);
+      if (result && result.url && !result.isSimulated) {
+        return res.status(201).json({
+          success: true,
+          url: result.url,
+          mediaType: isVideo ? 'VIDEO' : 'IMAGE',
+          bytes: buffer.length,
+          hash
+        });
+      }
+    }
+
+    if (!fs.existsSync(PUBLIC_SPACE_UPLOADS_DIR)) {
+      fs.mkdirSync(PUBLIC_SPACE_UPLOADS_DIR, { recursive: true });
+    }
+    const safeExt = ext.replace(/[^a-zA-Z0-9.]/g, '') || (isVideo ? '.mp4' : '.png');
+    const diskFilename = `${req.user._id.toString().slice(-6)}_${hash}${safeExt}`;
+    const diskPath = path.join(PUBLIC_SPACE_UPLOADS_DIR, diskFilename);
+    if (!fs.existsSync(diskPath)) {
+      fs.writeFileSync(diskPath, buffer);
+    }
+
+    return res.status(201).json({
+      success: true,
+      url: `/uploads/public-space/${diskFilename}`,
+      mediaType: isVideo ? 'VIDEO' : 'IMAGE',
+      bytes: buffer.length,
+      hash
+    });
+  } catch (error) {
+    console.error('Error uploading post media:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to upload media file.'
+    });
+  }
+};
 
 /**
  * 1. Create a Post
@@ -27,6 +114,8 @@ exports.createPost = async (req, res) => {
         message: 'Post content cannot be empty.'
       });
     }
+
+    validatePostAntiSpam(content);
 
     // Security: Check persistent database duplicate prevention
     const idempotencyKey = await checkPostDuplicate(Post, req.user._id, content, mediaUrls);
@@ -67,13 +156,29 @@ exports.createPost = async (req, res) => {
       }
     }
 
+    const postObj = typeof post.toObject === 'function' ? post.toObject() : { ...post };
+    postObj.authorDetails = {
+      _id: req.user._id,
+      id: req.user._id,
+      name: req.user.name || 'Member',
+      channelName: req.user.channelName || `@${(req.user.name || 'member').toLowerCase().replace(/\s+/g, '')}`,
+      avatar: req.user.avatar || ''
+    };
+
     return res.status(201).json({
       success: true,
       message: 'Post published successfully.',
-      post,
+      post: postObj,
       quota: req.postingQuota || null
     });
   } catch (error) {
+    if (error.code === 'SPAM_DETECTED') {
+      return res.status(400).json({
+        success: false,
+        code: 'SPAM_DETECTED',
+        message: error.message
+      });
+    }
     if (error.code === 'DUPLICATE_POST' || error.statusCode === 409) {
       return res.status(409).json({
         success: false,
@@ -199,6 +304,8 @@ exports.editPost = async (req, res) => {
       });
     }
 
+    validatePostAntiSpam(content);
+
     const { hashtags, mentions } = parseContentTags(content);
     const mentionedUserIds = await resolveMentionedUserIds(mentions);
 
@@ -214,14 +321,32 @@ exports.editPost = async (req, res) => {
     if (mediaUrls !== undefined) updateData.mediaUrls = mediaUrls;
     if (privacy !== undefined) updateData.privacy = privacy;
 
-    const updatedPost = await Post.findByIdAndUpdate(post._id, updateData);
+    const updatedPost = await Post.findByIdAndUpdate(post._id, updateData, { new: true });
+
+    const updatedObj = updatedPost && typeof updatedPost.toObject === 'function'
+      ? updatedPost.toObject()
+      : { ...(updatedPost || post), ...updateData };
+    updatedObj.authorDetails = {
+      _id: req.user._id,
+      id: req.user._id,
+      name: req.user.name || 'Member',
+      channelName: req.user.channelName || `@${(req.user.name || 'member').toLowerCase().replace(/\s+/g, '')}`,
+      avatar: req.user.avatar || ''
+    };
 
     return res.status(200).json({
       success: true,
       message: 'Post updated successfully.',
-      post: updatedPost
+      post: updatedObj
     });
   } catch (error) {
+    if (error.code === 'SPAM_DETECTED') {
+      return res.status(400).json({
+        success: false,
+        code: 'SPAM_DETECTED',
+        message: error.message
+      });
+    }
     console.error('Error editing post:', error);
     return res.status(500).json({
       success: false,

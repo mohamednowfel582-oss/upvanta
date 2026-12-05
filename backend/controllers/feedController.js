@@ -306,3 +306,55 @@ exports.getSavedPostsFeed = async (req, res) => {
     });
   }
 };
+
+/**
+ * 4. Trending Public Posts Feed
+ * @route GET /api/public-space/feed/trending
+ */
+exports.getTrendingFeed = async (req, res) => {
+  try {
+    const page = parseInt(req.query.page, 10) || 1;
+    const limit = parseInt(req.query.limit, 10) || 10;
+    const skip = (page - 1) * limit;
+    const currentUserId = req.user ? req.user._id.toString() : null;
+
+    let candidates = [];
+    if (Post.find) {
+      const q = Post.find({ status: 'ACTIVE', privacy: 'PUBLIC' });
+      if (q.sort) q.sort({ createdAt: -1 });
+      if (q.limit) q.limit(150);
+      candidates = await q;
+    }
+
+    const scored = (candidates || []).map((post) => {
+      const obj = post.toObject ? post.toObject() : { ...post };
+      const score =
+        (obj.likesCount || 0) * 2 +
+        (obj.commentsCount || 0) * 3 +
+        (obj.sharesCount || 0) * 4 +
+        (obj.viewsCount || 0) * 0.1;
+      return { post, score };
+    });
+
+    scored.sort((a, b) => b.score - a.score || new Date(b.post.createdAt) - new Date(a.post.createdAt));
+
+    const total = scored.length;
+    const sliced = scored.slice(skip, skip + limit).map((s) => s.post);
+    const enrichedPosts = await enrichPosts(sliced, currentUserId, false);
+
+    return res.status(200).json({
+      success: true,
+      count: enrichedPosts.length,
+      total,
+      page,
+      pages: Math.ceil(total / limit) || 1,
+      posts: enrichedPosts
+    });
+  } catch (error) {
+    console.error('Error fetching trending feed:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to retrieve trending posts.'
+    });
+  }
+};

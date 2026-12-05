@@ -120,11 +120,32 @@ async function resolveMentionedUserIds(mentions = []) {
   return foundUsers.map((u) => u._id);
 }
 
+/**
+ * Lightweight anti-spam screening for post text
+ */
+function validatePostAntiSpam(content = '') {
+  const text = String(content || '');
+  if (/(.)\1{24,}/.test(text)) {
+    const error = new Error('Post content triggers repeated-character spam protection.');
+    error.statusCode = 400;
+    error.code = 'SPAM_DETECTED';
+    throw error;
+  }
+  const urlMatches = text.match(/https?:\/\/[^\s]+/gi) || [];
+  if (urlMatches.length > 6) {
+    const error = new Error('Post cannot contain more than 6 external links.');
+    error.statusCode = 400;
+    error.code = 'SPAM_DETECTED';
+    throw error;
+  }
+}
+
 module.exports = {
   generatePostIdempotencyKey,
   checkPostDuplicate,
   canUserViewPost,
   parseContentTags,
   resolveMentionedUserIds,
+  validatePostAntiSpam,
   DUPLICATE_POST_WINDOW_SECONDS
 };

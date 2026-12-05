@@ -6,9 +6,10 @@
 const Payment = require('../models/Payment');
 const Subscription = require('../models/Subscription');
 const { getPlanById, isPaidPlan } = require('../config/subscriptionPlans');
-const { createOrder, verifyPaymentSignature, generateTestSignature, getPublicKeyId } = require('../services/razorpayService');
-const { generateAndSendInvoice } = require('../services/invoiceService');
+const { createOrder, verifyPaymentSignature, generateTestSignature, getPublicKeyId, isTestMode } = require('../services/razorpayService');
+const { generateAndSendInvoice, buildInvoicePDFBuffer } = require('../services/invoiceService');
 const { getOrCreateActiveSubscription } = require('../middleware/quotaMiddleware');
+const { getISTCurrentMonthString } = require('../utils/timeWindow');
 
 /**
  * 1. Create a Razorpay payment order
@@ -66,30 +67,33 @@ exports.createPaymentOrder = async (req, res) => {
       invoiceGenerated: false
     });
 
-    const testPaymentId = `pay_test_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-    const testSignature = generateTestSignature(orderResult.order.id, testPaymentId);
+    const orderPayload = {
+      id: orderResult.order.id,
+      orderId: orderResult.order.id,
+      amount: plan.price,
+      amountInPaise: plan.priceInPaise,
+      currency: 'INR',
+      keyId: getPublicKeyId(),
+      plan: {
+        id: plan.id,
+        name: plan.name,
+        price: plan.price,
+        monthlyLimit: plan.isUnlimited ? 'Unlimited' : plan.monthlyLimit
+      }
+    };
+
+    if (isTestMode()) {
+      const testPaymentId = `pay_test_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      orderPayload.testPayment = {
+        paymentId: testPaymentId,
+        signature: generateTestSignature(orderResult.order.id, testPaymentId)
+      };
+    }
 
     return res.status(201).json({
       success: true,
       message: 'Payment order created successfully.',
-      order: {
-        id: orderResult.order.id,
-        orderId: orderResult.order.id,
-        amount: plan.price,
-        amountInPaise: plan.priceInPaise,
-        currency: 'INR',
-        keyId: getPublicKeyId(),
-        plan: {
-          id: plan.id,
-          name: plan.name,
-          price: plan.price,
-          monthlyLimit: plan.isUnlimited ? 'Unlimited' : plan.monthlyLimit
-        },
-        testPayment: {
-          paymentId: testPaymentId,
-          signature: testSignature
-        }
-      }
+      order: orderPayload
     });
   } catch (error) {
     console.error('Error creating payment order:', error);
@@ -145,6 +149,26 @@ exports.verifyPayment = async (req, res) => {
       });
     }
 
+    if (payment.status === 'CANCELLED' || payment.status === 'FAILED') {
+      return res.status(400).json({
+        success: false,
+        code: 'ORDER_NO_LONGER_VALID',
+        message: `This payment order is already ${payment.status}. Please create a new order.`
+      });
+    }
+
+    // Prevent reusing the same Razorpay paymentId across distinct orders
+    if (Payment.findOne) {
+      const replayPayment = await Payment.findOne({ paymentId, status: 'SUCCESS' });
+      if (replayPayment && replayPayment.orderId !== orderId) {
+        return res.status(409).json({
+          success: false,
+          code: 'PAYMENT_ID_ALREADY_USED',
+          message: 'This payment transaction ID has already been applied to another order.'
+        });
+      }
+    }
+
     // Verify cryptographic HMAC-SHA256 signature
     const isValid = verifyPaymentSignature({ orderId, paymentId, signature });
 
@@ -181,10 +205,21 @@ exports.verifyPayment = async (req, res) => {
 
     const plan = getPlanById(payment.plan);
     const now = new Date();
-    const currentPeriodEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+    const currentISTMonth = getISTCurrentMonthString();
 
-    // Activate / Upgrade user subscription
+    // Activate / Upgrade / Renew user subscription
     let subscription = await Subscription.findOne({ userId: req.user._id });
+    const isSamePlanRenewal =
+      subscription &&
+      subscription.plan === payment.plan &&
+      subscription.status === 'ACTIVE' &&
+      subscription.currentPeriodEnd &&
+      new Date(subscription.currentPeriodEnd) > now;
+
+    const currentPeriodEnd = isSamePlanRenewal
+      ? new Date(new Date(subscription.currentPeriodEnd).getTime() + 30 * 24 * 60 * 60 * 1000)
+      : new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+
     if (!subscription) {
       subscription = await Subscription.create({
         userId: req.user._id,
@@ -193,13 +228,15 @@ exports.verifyPayment = async (req, res) => {
         currentPeriodStart: now,
         currentPeriodEnd,
         monthlyApplicationsUsed: 0,
-        lastQuotaResetMonth: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`,
+        lastQuotaResetMonth: currentISTMonth,
         lastPaymentId: payment._id
       });
     } else {
       subscription.plan = payment.plan;
       subscription.status = 'ACTIVE';
-      subscription.currentPeriodStart = now;
+      if (!isSamePlanRenewal) {
+        subscription.currentPeriodStart = now;
+      }
       subscription.currentPeriodEnd = currentPeriodEnd;
       subscription.lastPaymentId = payment._id;
       if (typeof subscription.save === 'function') {
@@ -208,7 +245,7 @@ exports.verifyPayment = async (req, res) => {
         await Subscription.findByIdAndUpdate(subscription._id, {
           plan: payment.plan,
           status: 'ACTIVE',
-          currentPeriodStart: now,
+          currentPeriodStart: subscription.currentPeriodStart,
           currentPeriodEnd,
           lastPaymentId: payment._id
         });
@@ -288,6 +325,20 @@ exports.handlePaymentFailure = async (req, res) => {
       });
     }
 
+    if (payment.userId.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not authorized to modify this payment order.'
+      });
+    }
+
+    if (payment.status === 'SUCCESS') {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot mark a completed payment as failed or cancelled.'
+      });
+    }
+
     payment.status = status === 'CANCELLED' ? 'CANCELLED' : 'FAILED';
     payment.failureReason = failureReason || error_description || error_code || 'Payment failed or cancelled by user';
 
@@ -351,6 +402,43 @@ exports.getInvoice = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve invoice.'
+    });
+  }
+};
+
+/**
+ * 5. Download subscription invoice as PDF
+ * @route GET /api/subscriptions/payments/invoice/:invoiceId/download
+ */
+exports.downloadInvoicePDF = async (req, res) => {
+  try {
+    const { invoiceId } = req.params;
+    const payment = await Payment.findOne({ invoiceId });
+
+    if (!payment || !payment.invoiceDetails) {
+      return res.status(404).json({
+        success: false,
+        message: 'Invoice not found.'
+      });
+    }
+
+    if (payment.userId.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are not authorized to download this invoice.'
+      });
+    }
+
+    const pdfBuffer = buildInvoicePDFBuffer(payment.invoiceDetails);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="UPVANTA-Invoice-${invoiceId}.pdf"`);
+    res.setHeader('Content-Length', pdfBuffer.length);
+    return res.status(200).send(pdfBuffer);
+  } catch (error) {
+    console.error('Error downloading invoice PDF:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to download invoice PDF.'
     });
   }
 };

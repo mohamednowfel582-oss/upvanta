@@ -6,6 +6,25 @@
  * and Twilio / AWS SNS for mobile SMS.
  */
 
+const IS_PROD = () => process.env.NODE_ENV === 'production';
+const IS_TEST_RUNNER =
+  process.env.NODE_ENV === 'test' ||
+  process.argv.some((arg) => String(arg).includes('tests'));
+const SHOULD_CAPTURE_INBOX = () => !IS_PROD() || IS_TEST_RUNNER;
+
+async function dispatchOptionalWebhook(url, payload) {
+  if (!url || typeof fetch !== 'function') return;
+  try {
+    await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+  } catch (err) {
+    console.error('[DELIVERY SERVICE] Webhook delivery warning:', err.message);
+  }
+}
+
 // In-memory test delivery inbox for automated test assertions
 const testDeliveryInbox = [];
 
@@ -13,18 +32,28 @@ const testDeliveryInbox = [];
  * Deliver secure OTP to user's registered channel
  */
 async function sendOTP({ destination, resetMethod, otp }) {
-  const deliveryRecord = {
-    type: 'OTP',
+  if (SHOULD_CAPTURE_INBOX()) {
+    testDeliveryInbox.push({
+      type: 'OTP',
+      destination,
+      resetMethod,
+      otp,
+      dispatchedAt: new Date()
+    });
+  }
+
+  const webhookUrl = resetMethod === 'MOBILE' ? process.env.SMS_WEBHOOK_URL : process.env.EMAIL_WEBHOOK_URL;
+  await dispatchOptionalWebhook(webhookUrl, {
+    event: 'PASSWORD_RESET_OTP',
+    channel: resetMethod,
     destination,
-    resetMethod,
-    otp, // captured for test suites
-    dispatchedAt: new Date()
-  };
+    otp
+  });
 
-  testDeliveryInbox.push(deliveryRecord);
-
-  if (process.env.NODE_ENV !== 'test') {
+  if (process.env.NODE_ENV !== 'test' && !IS_PROD()) {
     console.log(`[DELIVERY SERVICE] [DEV] Secure OTP dispatched to ${resetMethod} (${maskDestination(destination)}): ${otp}`);
+  } else if (IS_PROD()) {
+    console.log(`[DELIVERY SERVICE] Secure OTP dispatched to ${resetMethod} (${maskDestination(destination)})`);
   }
 
   return { success: true };
@@ -34,21 +63,33 @@ async function sendOTP({ destination, resetMethod, otp }) {
  * Deliver temporary password strictly through verified channel (Rule 12)
  */
 async function sendTemporaryPassword({ destination, resetMethod, tempPassword }) {
-  const deliveryRecord = {
-    type: 'TEMP_PASSWORD',
+  if (SHOULD_CAPTURE_INBOX()) {
+    testDeliveryInbox.push({
+      type: 'TEMP_PASSWORD',
+      destination,
+      resetMethod,
+      tempPassword,
+      dispatchedAt: new Date()
+    });
+  }
+
+  const webhookUrl = resetMethod === 'MOBILE' ? process.env.SMS_WEBHOOK_URL : process.env.EMAIL_WEBHOOK_URL;
+  await dispatchOptionalWebhook(webhookUrl, {
+    event: 'PASSWORD_RESET_TEMP_PASSWORD',
+    channel: resetMethod,
     destination,
-    resetMethod,
-    tempPassword, // captured for test suites
-    dispatchedAt: new Date()
-  };
+    tempPassword
+  });
 
-  testDeliveryInbox.push(deliveryRecord);
-
-  if (process.env.NODE_ENV !== 'test') {
+  if (process.env.NODE_ENV !== 'test' && !IS_PROD()) {
     console.log(
       `[DELIVERY SERVICE] [DEV] Temporary password dispatched to verified ${resetMethod} (${maskDestination(
         destination
       )}): ${tempPassword}`
+    );
+  } else if (IS_PROD()) {
+    console.log(
+      `[DELIVERY SERVICE] Temporary password dispatched to verified ${resetMethod} (${maskDestination(destination)})`
     );
   }
 
@@ -71,19 +112,27 @@ function maskDestination(str) {
  * Deliver subscription invoice to user's registered email
  */
 async function sendInvoiceEmail({ destination, invoice }) {
-  const deliveryRecord = {
-    type: 'INVOICE',
+  if (SHOULD_CAPTURE_INBOX()) {
+    testDeliveryInbox.push({
+      type: 'INVOICE',
+      destination,
+      invoiceId: invoice.invoiceId,
+      invoice,
+      dispatchedAt: new Date()
+    });
+  }
+
+  await dispatchOptionalWebhook(process.env.EMAIL_WEBHOOK_URL, {
+    event: 'SUBSCRIPTION_INVOICE',
+    channel: 'EMAIL',
     destination,
     invoiceId: invoice.invoiceId,
-    invoice,
-    dispatchedAt: new Date()
-  };
-
-  testDeliveryInbox.push(deliveryRecord);
+    invoice
+  });
 
   if (process.env.NODE_ENV !== 'test') {
     console.log(
-      `[DELIVERY SERVICE] [DEV] Subscription Invoice ${invoice.invoiceId} (${invoice.plan.name} Tier - ₹${invoice.amount}) dispatched to ${maskDestination(destination)}`
+      `[DELIVERY SERVICE] Subscription Invoice ${invoice.invoiceId} (${invoice.plan.name} Tier - ₹${invoice.amount}) dispatched to ${maskDestination(destination)}`
     );
   }
 
@@ -94,21 +143,31 @@ async function sendInvoiceEmail({ destination, invoice }) {
  * Deliver resume generation verification OTP to user's registered email
  */
 async function sendResumeOTP({ destination, otp, resumeTitle }) {
-  const deliveryRecord = {
-    type: 'RESUME_OTP',
+  if (SHOULD_CAPTURE_INBOX()) {
+    testDeliveryInbox.push({
+      type: 'RESUME_OTP',
+      channel: 'EMAIL',
+      destination,
+      otp,
+      resumeTitle: resumeTitle || 'Resume',
+      dispatchedAt: new Date()
+    });
+  }
+
+  await dispatchOptionalWebhook(process.env.EMAIL_WEBHOOK_URL, {
+    event: 'RESUME_OTP',
     channel: 'EMAIL',
     destination,
     otp,
-    resumeTitle: resumeTitle || 'Resume',
-    dispatchedAt: new Date()
-  };
+    resumeTitle: resumeTitle || 'Resume'
+  });
 
-  testDeliveryInbox.push(deliveryRecord);
-
-  if (process.env.NODE_ENV !== 'test') {
+  if (process.env.NODE_ENV !== 'test' && !IS_PROD()) {
     console.log(
       `[DELIVERY SERVICE] [DEV] Resume Verification OTP dispatched to email (${maskDestination(destination)}) for "${resumeTitle}": ${otp}`
     );
+  } else if (IS_PROD()) {
+    console.log(`[DELIVERY SERVICE] Resume Verification OTP dispatched to email (${maskDestination(destination)})`);
   }
 
   return { success: true };
@@ -118,22 +177,33 @@ async function sendResumeOTP({ destination, otp, resumeTitle }) {
  * Deliver French language verification OTP to user's registered email
  */
 async function sendLanguageOTP({ destination, otp, languageName = 'French' }) {
-  const deliveryRecord = {
-    type: 'LANGUAGE_OTP',
+  if (SHOULD_CAPTURE_INBOX()) {
+    testDeliveryInbox.push({
+      type: 'LANGUAGE_OTP',
+      channel: 'EMAIL',
+      destination,
+      otp,
+      languageCode: 'fr',
+      languageName,
+      dispatchedAt: new Date()
+    });
+  }
+
+  await dispatchOptionalWebhook(process.env.EMAIL_WEBHOOK_URL, {
+    event: 'LANGUAGE_OTP',
     channel: 'EMAIL',
     destination,
     otp,
     languageCode: 'fr',
-    languageName,
-    dispatchedAt: new Date()
-  };
+    languageName
+  });
 
-  testDeliveryInbox.push(deliveryRecord);
-
-  if (process.env.NODE_ENV !== 'test') {
+  if (process.env.NODE_ENV !== 'test' && !IS_PROD()) {
     console.log(
       `[DELIVERY SERVICE] [DEV] Language Switch OTP dispatched to email (${maskDestination(destination)}) for ${languageName}: ${otp}`
     );
+  } else if (IS_PROD()) {
+    console.log(`[DELIVERY SERVICE] Language Switch OTP dispatched to email (${maskDestination(destination)})`);
   }
 
   return { success: true };
@@ -143,23 +213,35 @@ async function sendLanguageOTP({ destination, otp, languageName = 'French' }) {
  * Deliver Chrome login security verification OTP to user's registered email
  */
 async function sendLoginOTP({ destination, otp, deviceName = 'Google Chrome', ipAddress = '', location = '' }) {
-  const deliveryRecord = {
-    type: 'CHROME_LOGIN_OTP',
+  if (SHOULD_CAPTURE_INBOX()) {
+    testDeliveryInbox.push({
+      type: 'CHROME_LOGIN_OTP',
+      channel: 'EMAIL',
+      destination,
+      otp,
+      deviceName,
+      ipAddress,
+      location,
+      dispatchedAt: new Date()
+    });
+  }
+
+  await dispatchOptionalWebhook(process.env.EMAIL_WEBHOOK_URL, {
+    event: 'CHROME_LOGIN_OTP',
     channel: 'EMAIL',
     destination,
     otp,
     deviceName,
     ipAddress,
-    location,
-    dispatchedAt: new Date()
-  };
+    location
+  });
 
-  testDeliveryInbox.push(deliveryRecord);
-
-  if (process.env.NODE_ENV !== 'test') {
+  if (process.env.NODE_ENV !== 'test' && !IS_PROD()) {
     console.log(
       `[DELIVERY SERVICE] [DEV] Chrome Login Security OTP dispatched to email (${maskDestination(destination)}) for "${deviceName}": ${otp}`
     );
+  } else if (IS_PROD()) {
+    console.log(`[DELIVERY SERVICE] Chrome Login Security OTP dispatched to email (${maskDestination(destination)})`);
   }
 
   return { success: true };

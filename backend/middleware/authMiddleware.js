@@ -78,6 +78,26 @@ const protect = async (req, res, next) => {
     req.user = user;
     req.session = sessionCheck.session;
 
+    // Module 2 Requirement: Enforce forced password change after temporary password login
+    if (user.mustChangePassword) {
+      const reqPath = (req.originalUrl || req.url || '').split('?')[0];
+      const allowedWhenForced = [
+        '/api/auth/change-password',
+        '/api/auth/me',
+        '/api/auth/logout',
+        '/api/languages/supported',
+        '/api/languages/preference'
+      ];
+      const isAllowed = allowedWhenForced.some((p) => reqPath === p || reqPath.startsWith(`${p}/`));
+      if (!isAllowed) {
+        return res.status(403).json({
+          success: false,
+          code: 'PASSWORD_CHANGE_REQUIRED',
+          message: 'Password change required before accessing other platform features.'
+        });
+      }
+    }
+
     // Keep session lastActiveAt updated (throttled to avoid excessive DB writes)
     if (req.session && UserSession.findByIdAndUpdate) {
       const lastActive = req.session.lastActiveAt ? new Date(req.session.lastActiveAt).getTime() : 0;

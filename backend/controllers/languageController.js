@@ -17,6 +17,7 @@ const {
 } = require('../config/languages');
 const { generateSecureOTP, hashOTP } = require('../utils/cryptoUtils');
 const { sendLanguageOTP } = require('../services/deliveryService');
+const { extractClientInfo } = require('../utils/deviceDetector');
 
 const OTP_EXPIRY_MINUTES = parseInt(process.env.OTP_EXPIRY_MINUTES || '10', 10);
 const OTP_RESEND_COOLDOWN_SECONDS = parseInt(process.env.OTP_RESEND_COOLDOWN_SECONDS || '60', 10);
@@ -33,9 +34,12 @@ async function persistUserLanguage(user, newLang) {
 }
 
 function extractClientMeta(req) {
+  const clientInfo = extractClientInfo(req);
   return {
-    ipAddress: req.ip || req.connection?.remoteAddress || req.socket?.remoteAddress || '',
-    userAgent: req.headers['user-agent'] || ''
+    ipAddress: clientInfo.ipAddress,
+    browser: clientInfo.browser || clientInfo.browserName || 'Unknown Browser',
+    device: clientInfo.deviceType || 'Desktop',
+    userAgent: clientInfo.userAgent
   };
 }
 
@@ -143,7 +147,7 @@ exports.updateLanguagePreference = async (req, res) => {
 
     await persistUserLanguage(req.user, targetLanguage);
 
-    const { ipAddress, userAgent } = extractClientMeta(req);
+    const { ipAddress, browser, device, userAgent } = extractClientMeta(req);
     await LanguageHistory.create({
       userId: req.user._id,
       previousLanguage,
@@ -151,6 +155,8 @@ exports.updateLanguagePreference = async (req, res) => {
       verificationStatus: 'NOT_REQUIRED',
       requiresOTP: false,
       ipAddress,
+      browser,
+      device,
       userAgent,
       timestamp: new Date()
     });
@@ -294,7 +300,7 @@ exports.verifyFrenchOTP = async (req, res) => {
     const previousLanguage = isSupportedLanguage(req.user.preferredLanguage)
       ? req.user.preferredLanguage
       : DEFAULT_LANGUAGE;
-    const { ipAddress, userAgent } = extractClientMeta(req);
+    const { ipAddress, browser, device, userAgent } = extractClientMeta(req);
 
     // Find latest unused OTP strictly bound to user and French switch action
     let otpRecord = null;
@@ -342,6 +348,8 @@ exports.verifyFrenchOTP = async (req, res) => {
         verificationStatus: 'EXPIRED',
         requiresOTP: true,
         ipAddress,
+        browser,
+        device,
         userAgent,
         timestamp: now
       });
@@ -380,6 +388,8 @@ exports.verifyFrenchOTP = async (req, res) => {
         verificationStatus: failureStatus,
         requiresOTP: true,
         ipAddress,
+        browser,
+        device,
         userAgent,
         timestamp: now
       });
@@ -425,6 +435,8 @@ exports.verifyFrenchOTP = async (req, res) => {
       verificationStatus: 'VERIFIED',
       requiresOTP: true,
       ipAddress,
+      browser,
+      device,
       userAgent,
       timestamp: now
     });
@@ -466,6 +478,10 @@ exports.getLanguageHistory = async (req, res) => {
       newLanguage: item.newLanguage,
       verificationStatus: item.verificationStatus,
       requiresOTP: Boolean(item.requiresOTP),
+      ipAddress: item.ipAddress || '',
+      browser: item.browser || '',
+      device: item.device || '',
+      userAgent: item.userAgent || '',
       timestamp: item.timestamp || item.createdAt
     }));
 

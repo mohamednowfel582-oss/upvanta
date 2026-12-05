@@ -86,6 +86,26 @@ const customSectionSchema = new mongoose.Schema(
   { _id: true }
 );
 
+const referenceSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    designation: { type: String, trim: true, default: '' },
+    organization: { type: String, trim: true, default: '' },
+    email: { type: String, trim: true, default: '' },
+    phone: { type: String, trim: true, default: '' },
+    relationship: { type: String, trim: true, default: '' }
+  },
+  { _id: true }
+);
+
+const socialLinkSchema = new mongoose.Schema(
+  {
+    platform: { type: String, trim: true, default: 'Link' },
+    url: { type: String, trim: true, default: '' }
+  },
+  { _id: false }
+);
+
 const versionSnapshotSchema = new mongoose.Schema(
   {
     version: { type: Number, required: true },
@@ -134,7 +154,15 @@ const resumeSchema = new mongoose.Schema(
       location: { type: String, trim: true, default: '' },
       linkedin: { type: String, trim: true, default: '' },
       github: { type: String, trim: true, default: '' },
-      portfolio: { type: String, trim: true, default: '' }
+      portfolio: { type: String, trim: true, default: '' },
+      profilePhoto: { type: String, default: '' },
+      socialLinks: [socialLinkSchema]
+    },
+    careerObjective: {
+      type: String,
+      trim: true,
+      maxlength: 2000,
+      default: ''
     },
     summary: {
       type: String,
@@ -148,11 +176,18 @@ const resumeSchema = new mongoose.Schema(
       default: () => []
     },
     experience: [experienceSchema],
+    internships: [experienceSchema],
     projects: [projectSchema],
     certifications: [certificationSchema],
     achievements: [achievementSchema],
     languages: [languageSchema],
+    references: [referenceSchema],
     customSections: [customSectionSchema],
+    customization: {
+      template: { type: String, enum: ['classic', 'modern', 'minimal'], default: 'classic' },
+      font: { type: String, enum: ['helvetica', 'times', 'courier'], default: 'helvetica' },
+      accentColor: { type: String, default: '#1769E0' }
+    },
     versionHistory: [versionSnapshotSchema],
     paidDownloadActive: {
       type: Boolean,

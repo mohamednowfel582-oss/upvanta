@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Mail, ShieldCheck, AlertTriangle, RefreshCw, KeyRound, Lock, Clock } from 'lucide-react';
 import { resumeAPI } from '../../services/api';
+import { useLanguage } from '../../context/LanguageContext';
 
 export const ResumeOTPModal = ({ resume, version = 1, onVerified, onClose }) => {
+  const { t } = useLanguage();
   const [otp, setOtp] = useState('');
   const [sendingOtp, setSendingOtp] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -134,7 +136,7 @@ export const ResumeOTPModal = ({ resume, version = 1, onVerified, onClose }) => 
               <KeyRound size={20} />
             </div>
             <div>
-              <h3 id="resume-otp-title" style={{ margin: 0, fontSize: '1.15rem', color: 'var(--text-primary)' }}>Email Verification Required</h3>
+              <h3 id="resume-otp-title" style={{ margin: 0, fontSize: '1.15rem', color: 'var(--text-primary)' }}>{t('resumes.emailVerifyTitle')}</h3>
               <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                 Unlock Version {version} of "{resume.title}"
               </p>

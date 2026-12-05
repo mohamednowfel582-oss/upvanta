@@ -91,6 +91,7 @@ async function recordLoginActivity({
     osVersion: clientInfo?.osVersion || '',
     os: clientInfo?.os || 'Unknown OS',
     deviceType: clientInfo?.deviceType || 'Desktop',
+    deviceModel: clientInfo?.deviceModel || '',
     deviceFingerprint,
     userAgent: clientInfo?.userAgent || '',
     location: clientInfo?.location || { city: '', region: '', country: '', label: 'Unavailable' },

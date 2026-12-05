@@ -154,3 +154,32 @@ exports.reportPost = async (req, res) => {
     });
   }
 };
+
+/**
+ * 4. Retrieve Content Moderation Reports (for user's own reports or flagged queue review)
+ * @route GET /api/public-space/moderation/reports
+ */
+exports.getModerationReports = async (req, res) => {
+  try {
+    const query = req.user.role === 'admin' ? {} : { reporterId: req.user._id };
+    let reports = [];
+    if (PostReport.find) {
+      const q = PostReport.find(query);
+      if (q.sort) q.sort({ createdAt: -1 });
+      if (q.limit) q.limit(50);
+      reports = await q;
+    }
+
+    return res.status(200).json({
+      success: true,
+      count: reports.length,
+      reports
+    });
+  } catch (error) {
+    console.error('Error fetching moderation reports:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to retrieve moderation reports.'
+    });
+  }
+};

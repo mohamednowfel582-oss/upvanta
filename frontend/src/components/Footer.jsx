@@ -19,7 +19,7 @@ export const Footer = () => {
           </p>
           <div className="upvanta-footer-meta">
             <span>
-              <ShieldCheck size={14} color="#16A36A" /> UPVANTA Career Ecosystem
+              <ShieldCheck size={14} color="#16A36A" /> {t('home.moduleBadge')}
             </span>
             <span>
               <Globe size={14} color="#1769E0" /> {(language || 'en').toUpperCase()}
@@ -53,8 +53,8 @@ export const Footer = () => {
       </div>
 
       <div className="upvanta-footer-bottom">
-        <span>© {new Date().getFullYear()} UPVANTA. Learn. Intern. Work. Grow.</span>
-        <span>All 6 Security, Career & Collaboration Modules Active</span>
+        <span>© {new Date().getFullYear()} UPVANTA. {t('brand.tagline')}</span>
+        <span>{t('home.moduleBadge')}</span>
       </div>
     </footer>
   );

@@ -41,7 +41,7 @@ exports.requestPasswordResetOTP = async (req, res) => {
 
     // Format validation
     if (method === 'EMAIL') {
-      const emailRegex = /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/;
+      const emailRegex = /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,})+$/;
       if (!emailRegex.test(cleanIdentifier)) {
         return res.status(400).json({
           success: false,
@@ -74,22 +74,7 @@ exports.requestPasswordResetOTP = async (req, res) => {
       });
     }
 
-    // REQUIREMENT 5: Resend cooldown check
-    const activeCooldown = await PasswordResetOTP.findOne({
-      userId: user._id,
-      isUsed: false,
-      resendCooldownUntil: { $gt: new Date() }
-    });
-
-    if (activeCooldown) {
-      const secondsLeft = Math.ceil((activeCooldown.resendCooldownUntil - Date.now()) / 1000);
-      return res.status(429).json({
-        success: false,
-        message: `Please wait ${secondsLeft} second(s) before requesting a new OTP.`
-      });
-    }
-
-    // REQUIREMENT 7 & 8: Enforce one password reset request per 24 hours
+    // REQUIREMENT 7 & 8: Enforce one password reset request per 24 hours BEFORE resend cooldown
     // "8. Block additional requests with this message: 'You can use this option only once per day.'"
     const twentyFourHoursAgo = new Date(Date.now() - TWENTY_FOUR_HOURS_MS);
 
@@ -103,6 +88,21 @@ exports.requestPasswordResetOTP = async (req, res) => {
       return res.status(429).json({
         success: false,
         message: 'You can use this option only once per day.'
+      });
+    }
+
+    // Defense-in-depth cooldown check (primary resend flow is POST /api/auth/forgot-password/resend)
+    const activeCooldown = await PasswordResetOTP.findOne({
+      userId: user._id,
+      isUsed: false,
+      resendCooldownUntil: { $gt: new Date() }
+    });
+
+    if (activeCooldown) {
+      const secondsLeft = Math.ceil((activeCooldown.resendCooldownUntil - Date.now()) / 1000);
+      return res.status(429).json({
+        success: false,
+        message: `Please wait ${secondsLeft} second(s) before requesting a new OTP.`
       });
     }
 
@@ -145,8 +145,10 @@ exports.requestPasswordResetOTP = async (req, res) => {
       verificationStatus: 'PENDING',
       ipAddress: clientInfo.ipAddress,
       browser: clientInfo.browser,
+      os: clientInfo.os || clientInfo.osName || 'Unknown OS',
       device: clientInfo.device,
       resetMethod: method,
+      completionStatus: 'PENDING',
       details: 'Password reset OTP requested.'
     });
 
@@ -237,8 +239,10 @@ exports.verifyOTPAndResetPassword = async (req, res) => {
         verificationStatus: 'EXPIRED',
         ipAddress: clientInfo.ipAddress,
         browser: clientInfo.browser,
+        os: clientInfo.os || clientInfo.osName || 'Unknown OS',
         device: clientInfo.device,
         resetMethod: otpRecord.resetMethod,
+        completionStatus: 'EXPIRED',
         details: 'Attempted verification with expired OTP.'
       });
 
@@ -271,8 +275,10 @@ exports.verifyOTPAndResetPassword = async (req, res) => {
           verificationStatus: 'LOCKED',
           ipAddress: clientInfo.ipAddress,
           browser: clientInfo.browser,
+          os: clientInfo.os || clientInfo.osName || 'Unknown OS',
           device: clientInfo.device,
           resetMethod: otpRecord.resetMethod,
+          completionStatus: 'LOCKED',
           details: 'Maximum verification attempts exceeded. OTP locked.'
         });
 
@@ -288,8 +294,10 @@ exports.verifyOTPAndResetPassword = async (req, res) => {
         verificationStatus: 'FAILED',
         ipAddress: clientInfo.ipAddress,
         browser: clientInfo.browser,
+        os: clientInfo.os || clientInfo.osName || 'Unknown OS',
         device: clientInfo.device,
         resetMethod: otpRecord.resetMethod,
+        completionStatus: 'FAILED',
         details: `Failed OTP attempt. ${attemptsRemaining} attempt(s) remaining.`
       });
 
@@ -300,8 +308,19 @@ exports.verifyOTPAndResetPassword = async (req, res) => {
     }
 
     // OTP IS VALID!
-    // Mark OTP as used atomically
-    await PasswordResetOTP.findByIdAndUpdate(otpRecord._id, { isUsed: true });
+    // Atomically mark OTP as used before mutating password to block simultaneous replay races
+    const consumedOTP = await PasswordResetOTP.findOneAndUpdate(
+      { _id: otpRecord._id, isUsed: false, isLocked: false },
+      { $set: { isUsed: true } },
+      { new: true }
+    );
+
+    if (!consumedOTP) {
+      return res.status(400).json({
+        success: false,
+        message: 'No active OTP request found or OTP has already been used.'
+      });
+    }
 
     // REQUIREMENT 10: Generate random temporary password containing ONLY uppercase and lowercase English letters
     const tempPassword = generateTemporaryPassword(12);
@@ -335,8 +354,10 @@ exports.verifyOTPAndResetPassword = async (req, res) => {
       verificationStatus: 'VERIFIED',
       ipAddress: clientInfo.ipAddress,
       browser: clientInfo.browser,
+      os: clientInfo.os || clientInfo.osName || 'Unknown OS',
       device: clientInfo.device,
       resetMethod: otpRecord.resetMethod,
+      completionStatus: 'TEMP_PASSWORD_ISSUED',
       details: 'OTP verified successfully. Temporary password delivered to verified channel.'
     });
 
@@ -373,6 +394,133 @@ exports.getPasswordResetHistory = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve password reset history.'
+    });
+  }
+};
+
+/**
+ * Resend OTP for an already-initiated, uncompleted password reset (enforces 60s cooldown)
+ * @route POST /api/auth/forgot-password/resend
+ */
+exports.resendPasswordResetOTP = async (req, res) => {
+  try {
+    const { identifier, resetMethod } = req.body;
+    const clientInfo = extractClientInfo(req);
+
+    if (!identifier || typeof identifier !== 'string') {
+      return res.status(400).json({
+        success: false,
+        message: 'A valid email or mobile number is required.'
+      });
+    }
+
+    const cleanIdentifier = identifier.trim();
+    const isEmail = cleanIdentifier.includes('@');
+    const method = resetMethod
+      ? resetMethod.toUpperCase()
+      : isEmail
+      ? 'EMAIL'
+      : 'MOBILE';
+
+    const userQuery = method === 'EMAIL'
+      ? { email: cleanIdentifier.toLowerCase() }
+      : { mobile: cleanIdentifier };
+
+    const user = await User.findOne(userQuery);
+    if (!user) {
+      return res.status(200).json({
+        success: true,
+        message: 'If an active reset exists, a fresh verification OTP has been dispatched.'
+      });
+    }
+
+    const activeCooldown = await PasswordResetOTP.findOne({
+      userId: user._id,
+      isUsed: false,
+      resendCooldownUntil: { $gt: new Date() }
+    });
+
+    if (activeCooldown) {
+      const secondsLeft = Math.ceil((activeCooldown.resendCooldownUntil - Date.now()) / 1000);
+      return res.status(429).json({
+        success: false,
+        message: `Please wait ${secondsLeft} second(s) before requesting a new OTP.`
+      });
+    }
+
+    const twentyFourHoursAgo = new Date(Date.now() - TWENTY_FOUR_HOURS_MS);
+    const verifiedToday = await PasswordResetHistory.findOne({
+      userId: user._id,
+      verificationStatus: 'VERIFIED',
+      requestTimestamp: { $gte: twentyFourHoursAgo }
+    });
+
+    if (verifiedToday) {
+      return res.status(429).json({
+        success: false,
+        message: 'You can use this option only once per day.'
+      });
+    }
+
+    const pendingToday = await PasswordResetHistory.findOne({
+      userId: user._id,
+      requestTimestamp: { $gte: twentyFourHoursAgo }
+    });
+
+    if (!pendingToday) {
+      return res.status(400).json({
+        success: false,
+        message: 'No active password reset request found. Please start a new request.'
+      });
+    }
+
+    await PasswordResetOTP.updateMany(
+      { userId: user._id, isUsed: false },
+      { isUsed: true }
+    );
+
+    const rawOTP = generateSecureOTP(6);
+    const otpHash = hashOTP(rawOTP);
+    const now = Date.now();
+    const targetDestination = method === 'EMAIL' ? user.email : user.mobile || cleanIdentifier;
+
+    await PasswordResetOTP.create({
+      userId: user._id,
+      otpHash,
+      resetMethod: method,
+      targetDestination,
+      expiresAt: new Date(now + OTP_EXPIRY_MINUTES * 60 * 1000),
+      resendCooldownUntil: new Date(now + OTP_RESEND_COOLDOWN_SECONDS * 1000),
+      attemptCount: 0,
+      maxAttempts: MAX_OTP_ATTEMPTS,
+      isUsed: false,
+      isLocked: false
+    });
+
+    await PasswordResetHistory.create({
+      userId: user._id,
+      requestTimestamp: new Date(),
+      verificationStatus: 'PENDING',
+      ipAddress: clientInfo.ipAddress,
+      browser: clientInfo.browser,
+      os: clientInfo.os || clientInfo.osName || 'Unknown OS',
+      device: clientInfo.device,
+      resetMethod: method,
+      completionStatus: 'PENDING',
+      details: 'Password reset OTP resent after cooldown.'
+    });
+
+    await sendOTP({ destination: targetDestination, resetMethod: method, otp: rawOTP });
+
+    return res.status(200).json({
+      success: true,
+      message: 'A new verification OTP has been dispatched to your verified channel.'
+    });
+  } catch (error) {
+    console.error('Error in resendPasswordResetOTP:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Internal server error while resending verification OTP.'
     });
   }
 };

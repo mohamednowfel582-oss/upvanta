@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { X, CheckCircle, Download, FileText, Calendar, Receipt, Hash } from 'lucide-react';
 import { resumeAPI } from '../../services/api';
+import { useLanguage } from '../../context/LanguageContext';
 
 export const ResumeInvoiceModal = ({ resume, payment, version, onClose }) => {
+  const { t } = useLanguage();
   const [downloading, setDownloading] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
   const [error, setError] = useState(null);
@@ -35,7 +37,7 @@ export const ResumeInvoiceModal = ({ resume, payment, version, onClose }) => {
               <CheckCircle size={22} />
             </div>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--text-primary)' }}>Payment Verified & Unlocked</h3>
+              <h3 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--text-primary)' }}>{t('resumes.invoiceTitle')}</h3>
               <p style={{ margin: 0, fontSize: '0.8rem', color: '#15803D' }}>
                 Premium ATS PDF is ready for download
               </p>
@@ -55,7 +57,7 @@ export const ResumeInvoiceModal = ({ resume, payment, version, onClose }) => {
                 <Receipt size={15} />
                 <span>INVOICE NUMBER</span>
               </div>
-              <span style={{ fontFamily: 'monospace', fontWeight: 600, color: '#f1f1f1', fontSize: '0.9rem' }}>
+              <span style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.9rem' }}>
                 {invoiceNumber}
               </span>
             </div>
@@ -63,19 +65,19 @@ export const ResumeInvoiceModal = ({ resume, payment, version, onClose }) => {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '0.82rem' }}>
               <div>
                 <span style={{ color: 'var(--text-muted)' }}>Resume:</span>
-                <div style={{ fontWeight: 500, color: '#f1f1f1', marginTop: '2px' }}>{resume.title}</div>
+                <div style={{ fontWeight: 500, color: 'var(--text-primary)', marginTop: '2px' }}>{resume.title}</div>
               </div>
               <div>
                 <span style={{ color: 'var(--text-muted)' }}>Unlocked Version:</span>
-                <div style={{ fontWeight: 600, color: '#818cf8', marginTop: '2px' }}>Version {version || payment.version || 1}</div>
+                <div style={{ fontWeight: 600, color: '#1769E0', marginTop: '2px' }}>Version {version || payment.version || 1}</div>
               </div>
               <div>
                 <span style={{ color: 'var(--text-muted)' }}>Amount Paid:</span>
-                <div style={{ fontWeight: 600, color: '#2ba640', marginTop: '2px' }}>₹{payment.amount || 50}</div>
+                <div style={{ fontWeight: 600, color: '#15803D', marginTop: '2px' }}>₹{payment.amount || 50}</div>
               </div>
               <div>
                 <span style={{ color: 'var(--text-muted)' }}>Payment Date:</span>
-                <div style={{ color: '#f1f1f1', marginTop: '2px' }}>
+                <div style={{ color: 'var(--text-primary)', marginTop: '2px' }}>
                   {new Date(paidAt).toLocaleDateString()}
                 </div>
               </div>
@@ -104,7 +106,7 @@ export const ResumeInvoiceModal = ({ resume, payment, version, onClose }) => {
               style={{ padding: '12px', fontSize: '0.95rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', backgroundColor: '#6366f1' }}
             >
               <Download size={18} />
-              <span>{downloading ? 'Generating PDF...' : 'Download ATS Resume PDF'}</span>
+              <span>{downloading ? t('resumes.downloadingPdf') : t('resumes.downloadReceiptPdfBtn')}</span>
             </button>
 
             <button

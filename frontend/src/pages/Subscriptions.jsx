@@ -95,10 +95,43 @@ export const Subscriptions = () => {
     loadData();
   }, [isAuthenticated]);
 
-  // Payment Upgrade Initiated from Plans component
+  // Payment Upgrade / Renew Initiated from Plans component
   const handleInitiateUpgrade = (order) => {
     setCheckoutOrder(order);
     setFeedback(null);
+  };
+
+  const handleDowngradePlan = async (targetPlan) => {
+    if (!window.confirm(`Confirm downgrade to ${targetPlan} plan?`)) return;
+    try {
+      const res = await subscriptionAPI.downgradeSubscription(targetPlan);
+      setFeedback({ type: 'success', message: res.message || `Downgraded to ${targetPlan}.` });
+      loadData(true);
+      setActiveTab('dashboard');
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message || 'Failed to downgrade plan.' });
+    }
+  };
+
+  const handleCancelSubscription = async () => {
+    if (!window.confirm('Cancel your paid subscription? Your quota will default back to Free tier.')) return;
+    try {
+      const res = await subscriptionAPI.cancelSubscription();
+      setFeedback({ type: 'success', message: res.message || 'Subscription cancelled.' });
+      loadData(true);
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message || 'Failed to cancel subscription.' });
+    }
+  };
+
+  const handleToggleAutoRenew = async (nextVal) => {
+    try {
+      const res = await subscriptionAPI.toggleAutoRenew(nextVal);
+      setFeedback({ type: 'success', message: res.message || 'Auto-renew preference updated.' });
+      loadData(true);
+    } catch (err) {
+      setFeedback({ type: 'error', message: err.message || 'Failed to update auto-renew.' });
+    }
   };
 
   // Payment Verification Succeeded
@@ -270,6 +303,8 @@ export const Subscriptions = () => {
               quota={quota}
               onNavigateTab={(tab) => setActiveTab(tab)}
               onOpenApply={() => setShowApplyModal(true)}
+              onCancelSubscription={handleCancelSubscription}
+              onToggleAutoRenew={handleToggleAutoRenew}
             />
           )}
 
@@ -279,6 +314,7 @@ export const Subscriptions = () => {
               plans={plans}
               currentPlan={currentPlan}
               onInitiateUpgrade={handleInitiateUpgrade}
+              onDowngradePlan={handleDowngradePlan}
               isPaymentWindowOpen={isPaymentWindowOpen}
             />
           )}

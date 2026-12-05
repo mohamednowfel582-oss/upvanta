@@ -6,7 +6,13 @@
 const crypto = require('crypto');
 
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || 'rzp_test_vylo_key_2026';
-const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || 'vylo_rzp_mock_secret_key_2026';
+const RAZORPAY_KEY_SECRET =
+  process.env.RAZORPAY_KEY_SECRET ||
+  (process.env.NODE_ENV === 'production'
+    ? (() => {
+        throw new Error('FATAL: RAZORPAY_KEY_SECRET environment variable must be configured in production.');
+      })()
+    : 'vylo_rzp_mock_secret_key_2026');
 
 /**
  * Check whether Razorpay service is in test mode

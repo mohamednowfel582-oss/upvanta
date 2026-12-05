@@ -356,7 +356,7 @@ export const Home = () => {
                 <span>{t('brand.tagline')}</span>
               </div>
               <Link to="/resumes" style={{ fontSize: '0.82rem', fontWeight: 700, color: '#1769E0', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <span>Build ATS Resume</span>
+                <span>{t('home.buildAtsResume')}</span>
                 <ArrowRight size={14} />
               </Link>
             </div>
@@ -393,7 +393,7 @@ export const Home = () => {
                 {t('home.latestOpportunities')}
               </h2>
               <Link to="/internships" style={{ fontSize: '0.86rem', fontWeight: 700, color: '#1769E0', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <span>View All</span>
+                <span>{t('home.viewAll')}</span>
                 <ArrowRight size={14} />
               </Link>
             </div>
@@ -444,7 +444,7 @@ export const Home = () => {
               {isAuthenticated ? (
                 <>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem', fontWeight: 700 }}>
-                    <span style={{ color: 'var(--text-secondary)' }}>Profile Strength</span>
+                    <span style={{ color: 'var(--text-secondary)' }}>{t('home.profileStrength')}</span>
                     <span style={{ color: '#1769E0' }}>{profileChecks.percentage}%</span>
                   </div>
                   <div className="upvanta-progress-track">
@@ -472,7 +472,7 @@ export const Home = () => {
               ) : (
                 <>
                   <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginBottom: 14, lineHeight: 1.5 }}>
-                    Sign in to track your ATS resume readiness, saved opportunities, and monthly application quotas.
+                    {t('home.signInProfileHint')}
                   </p>
                   <Link to="/login" className="btn-primary" style={{ padding: '9px 14px', fontSize: '0.86rem' }}>
                     {t('common.signInToContinue')}
@@ -512,19 +512,19 @@ export const Home = () => {
                   </div>
                   {quota && (
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: 12 }}>
-                      Plan: <strong style={{ color: 'var(--text-primary)' }}>{quota.planName}</strong> • Remaining Quota:{' '}
+                      {t('home.planLabel')} <strong style={{ color: 'var(--text-primary)' }}>{quota.planName}</strong> • {t('home.remainingQuotaLabel')}{' '}
                       <strong style={{ color: '#1769E0' }}>
                         {quota.isUnlimited ? t('common.unlimited') : quota.remaining}
                       </strong>
                     </div>
                   )}
                   <Link to="/subscriptions" className="btn-secondary" style={{ width: '100%', padding: '8px 14px', fontSize: '0.84rem' }}>
-                    Manage Applications & Plan
+                    {t('home.manageApplicationsPlan')}
                   </Link>
                 </>
               ) : (
                 <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', margin: 0 }}>
-                  Sign in to view your live application history and monthly subscription quota.
+                  {t('home.signInAppsHint')}
                 </p>
               )}
             </div>

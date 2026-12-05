@@ -7,8 +7,11 @@ const Subscription = require('../models/Subscription');
 const Payment = require('../models/Payment');
 const Application = require('../models/Application');
 const { getAllPlans, getPlanById } = require('../config/subscriptionPlans');
-const { getOrCreateActiveSubscription } = require('../middleware/quotaMiddleware');
+const { getOrCreateActiveSubscription, resolveEffectivePlan } = require('../middleware/quotaMiddleware');
 const { getISTCurrentMonthString, getISTNextMonthResetDate } = require('../utils/timeWindow');
+
+const PLAN_RANK = { FREE: 0, BRONZE: 1, SILVER: 2, GOLD: 3 };
+const ALLOWED_APPLICATION_TYPES = ['CREATOR_VERIFICATION', 'PARTNER_PROGRAM', 'EVENT_GRANT', 'JOB_APPLICATION', 'GENERAL'];
 
 /**
  * 1. Get all subscription plans
@@ -38,7 +41,7 @@ exports.getPlans = async (req, res) => {
 exports.getCurrentSubscription = async (req, res) => {
   try {
     const subscription = await getOrCreateActiveSubscription(req.user._id);
-    const plan = getPlanById(subscription.plan) || getPlanById('FREE');
+    const plan = resolveEffectivePlan(subscription);
 
     const isUnlimited = plan.monthlyLimit === Infinity || plan.isUnlimited === true;
     const used = subscription.monthlyApplicationsUsed || 0;
@@ -58,9 +61,11 @@ exports.getCurrentSubscription = async (req, res) => {
       subscription: {
         id: subscription._id,
         plan: plan.id,
+        subscribedPlan: subscription.plan,
         planName: plan.name,
         price: plan.price,
         status: subscription.status,
+        autoRenew: Boolean(subscription.autoRenew),
         currentPeriodStart: subscription.currentPeriodStart,
         currentPeriodEnd: subscription.currentPeriodEnd,
         monthlyApplicationsUsed: used,
@@ -96,7 +101,7 @@ exports.getCurrentSubscription = async (req, res) => {
 exports.getQuotaStatus = async (req, res) => {
   try {
     const subscription = await getOrCreateActiveSubscription(req.user._id);
-    const plan = getPlanById(subscription.plan) || getPlanById('FREE');
+    const plan = resolveEffectivePlan(subscription);
 
     const isUnlimited = plan.monthlyLimit === Infinity || plan.isUnlimited === true;
     const used = subscription.monthlyApplicationsUsed || 0;
@@ -182,17 +187,25 @@ exports.submitApplication = async (req, res) => {
       });
     }
 
+    const requestedType = type ? String(type).toUpperCase() : 'GENERAL';
+    if (!ALLOWED_APPLICATION_TYPES.includes(requestedType)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid application type specified.'
+      });
+    }
+
     const currentISTMonth = getISTCurrentMonthString();
     const subscription = req.subscription || (await getOrCreateActiveSubscription(req.user._id));
-    const plan = req.plan || getPlanById(subscription.plan);
+    const plan = req.plan || resolveEffectivePlan(subscription);
 
     // Create the Application record
     const application = await Application.create({
       userId: req.user._id,
       subscriptionId: subscription._id,
-      planAtSubmission: subscription.plan,
+      planAtSubmission: plan.id,
       title: title.trim(),
-      type: type || 'GENERAL',
+      type: requestedType,
       content: content ? content.trim() : '',
       metadata: metadata || {},
       calendarMonth: currentISTMonth,
@@ -288,6 +301,155 @@ exports.getPaymentWindowStatus = (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to check payment window status.'
+    });
+  }
+};
+
+/**
+ * 8. Cancel active paid subscription
+ * @route POST /api/subscriptions/cancel
+ */
+exports.cancelSubscription = async (req, res) => {
+  try {
+    const subscription = await getOrCreateActiveSubscription(req.user._id);
+    if (subscription.plan === 'FREE') {
+      return res.status(400).json({
+        success: false,
+        message: 'The Free plan cannot be cancelled.'
+      });
+    }
+    if (subscription.status === 'CANCELLED') {
+      return res.status(400).json({
+        success: false,
+        message: 'Subscription is already cancelled.'
+      });
+    }
+
+    subscription.status = 'CANCELLED';
+    subscription.autoRenew = false;
+    if (typeof subscription.save === 'function') {
+      await subscription.save();
+    } else if (Subscription.findByIdAndUpdate) {
+      await Subscription.findByIdAndUpdate(subscription._id, {
+        status: 'CANCELLED',
+        autoRenew: false
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Subscription cancelled. Your quota now defaults to the Free tier.',
+      subscription: {
+        id: subscription._id,
+        plan: 'FREE',
+        subscribedPlan: subscription.plan,
+        status: subscription.status,
+        autoRenew: false
+      }
+    });
+  } catch (error) {
+    console.error('Error cancelling subscription:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to cancel subscription.'
+    });
+  }
+};
+
+/**
+ * 9. Downgrade subscription to a lower tier (including complimentary FREE tier)
+ * @route POST /api/subscriptions/downgrade
+ */
+exports.downgradeSubscription = async (req, res) => {
+  try {
+    const { targetPlan } = req.body || {};
+    const normalizedTarget = targetPlan ? String(targetPlan).trim().toUpperCase() : '';
+    const nextPlan = getPlanById(normalizedTarget);
+
+    if (!nextPlan) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid targetPlan (FREE, BRONZE, SILVER) is required.'
+      });
+    }
+
+    const subscription = await getOrCreateActiveSubscription(req.user._id);
+    const currentEffective = resolveEffectivePlan(subscription);
+
+    if ((PLAN_RANK[nextPlan.id] ?? 0) >= (PLAN_RANK[currentEffective.id] ?? 0)) {
+      return res.status(400).json({
+        success: false,
+        message: `Target plan ${nextPlan.name} is not lower than your current ${currentEffective.name} plan.`
+      });
+    }
+
+    subscription.plan = nextPlan.id;
+    subscription.status = 'ACTIVE';
+    subscription.autoRenew = nextPlan.id === 'FREE' ? false : Boolean(subscription.autoRenew);
+
+    if (typeof subscription.save === 'function') {
+      await subscription.save();
+    } else if (Subscription.findByIdAndUpdate) {
+      await Subscription.findByIdAndUpdate(subscription._id, {
+        plan: subscription.plan,
+        status: 'ACTIVE',
+        autoRenew: subscription.autoRenew
+      });
+    }
+
+    const used = subscription.monthlyApplicationsUsed || 0;
+    const isUnlimited = nextPlan.monthlyLimit === Infinity || nextPlan.isUnlimited === true;
+    return res.status(200).json({
+      success: true,
+      message: `Subscription downgraded to ${nextPlan.name}.`,
+      subscription: {
+        id: subscription._id,
+        plan: nextPlan.id,
+        planName: nextPlan.name,
+        price: nextPlan.price,
+        status: subscription.status,
+        autoRenew: subscription.autoRenew,
+        monthlyLimit: isUnlimited ? 'Unlimited' : nextPlan.monthlyLimit,
+        monthlyApplicationsUsed: used,
+        remainingApplications: isUnlimited ? 'Unlimited' : Math.max(0, nextPlan.monthlyLimit - used)
+      }
+    });
+  } catch (error) {
+    console.error('Error downgrading subscription:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to downgrade subscription.'
+    });
+  }
+};
+
+/**
+ * 10. Toggle subscription auto-renew setting
+ * @route PATCH /api/subscriptions/auto-renew
+ */
+exports.toggleAutoRenew = async (req, res) => {
+  try {
+    const { autoRenew } = req.body || {};
+    const subscription = await getOrCreateActiveSubscription(req.user._id);
+    const nextValue = typeof autoRenew === 'boolean' ? autoRenew : !subscription.autoRenew;
+
+    subscription.autoRenew = nextValue;
+    if (typeof subscription.save === 'function') {
+      await subscription.save();
+    } else if (Subscription.findByIdAndUpdate) {
+      await Subscription.findByIdAndUpdate(subscription._id, { autoRenew: nextValue });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Auto-renewal ${nextValue ? 'enabled' : 'disabled'}.`,
+      autoRenew: nextValue
+    });
+  } catch (error) {
+    console.error('Error updating auto-renew:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to update auto-renew preference.'
     });
   }
 };

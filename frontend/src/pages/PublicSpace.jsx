@@ -11,7 +11,8 @@ import {
   AlertCircle,
   CheckCircle2,
   Info,
-  Layers
+  Layers,
+  Flame
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -35,8 +36,9 @@ export const PublicSpace = () => {
   const location = useLocation();
 
   // Navigation and active view
-  const [activeTab, setActiveTab] = useState('for-you'); // 'for-you' | 'friends-following' | 'my-posts' | 'saved' | 'friends' | 'notifications' | 'hashtag'
+  const [activeTab, setActiveTab] = useState('for-you'); // 'for-you' | 'friends-following' | 'trending' | 'my-posts' | 'saved' | 'friends' | 'notifications' | 'hashtag'
   const [activeHashtag, setActiveHashtag] = useState(null);
+  const [pinnedNotificationPost, setPinnedNotificationPost] = useState(null);
   const [selectedUserForProfile, setSelectedUserForProfile] = useState(null);
 
   // Feed items & pagination
@@ -119,11 +121,13 @@ export const PublicSpace = () => {
           res = await publicSpaceAPI.getForYouFeed({ page: pageNum, limit });
         } else if (activeTab === 'friends-following') {
           res = await publicSpaceAPI.getFeed({ page: pageNum, limit });
+        } else if (activeTab === 'trending') {
+          res = await publicSpaceAPI.getTrendingFeed({ page: pageNum, limit });
         } else if (activeTab === 'my-posts') {
           if (user?._id || user?.id) {
             res = await publicSpaceAPI.getUserPosts(user._id || user.id, pageNum, limit);
           } else {
-            res = { posts: [], pagination: { hasMore: false } };
+            res = { posts: [], pages: 1 };
           }
         } else if (activeTab === 'saved') {
           res = await publicSpaceAPI.getBookmarks({ page: pageNum, limit });
@@ -131,6 +135,7 @@ export const PublicSpace = () => {
 
         const newPosts = res?.posts || [];
         const pagination = res?.pagination || {};
+        const totalPages = pagination.pages || res?.pages || 1;
 
         if (append) {
           setPosts((prev) => [...prev, ...newPosts]);
@@ -139,11 +144,10 @@ export const PublicSpace = () => {
         }
 
         setPage(pageNum);
-        // Determine if more pages exist
         if (typeof pagination.hasMore === 'boolean') {
           setHasMore(pagination.hasMore);
-        } else if (pagination.pages) {
-          setHasMore(pageNum < pagination.pages);
+        } else if (totalPages) {
+          setHasMore(pageNum < totalPages);
         } else {
           setHasMore(newPosts.length === limit);
         }
@@ -177,10 +181,15 @@ export const PublicSpace = () => {
 
   // Refresh feed when activeTab or activeHashtag changes
   useEffect(() => {
-    if (['for-you', 'friends-following', 'my-posts', 'saved', 'hashtag'].includes(activeTab)) {
+    if (pinnedNotificationPost) {
+      setPosts([pinnedNotificationPost]);
+      setHasMore(false);
+      return;
+    }
+    if (['for-you', 'friends-following', 'trending', 'my-posts', 'saved', 'hashtag'].includes(activeTab)) {
       loadFeed(1, false);
     }
-  }, [activeTab, activeHashtag, loadFeed]);
+  }, [activeTab, activeHashtag, pinnedNotificationPost, loadFeed]);
 
   // Initial user metadata fetch
   useEffect(() => {
@@ -193,6 +202,7 @@ export const PublicSpace = () => {
 
   // Handle Tab Switch
   const handleTabSwitch = (tabId) => {
+    setPinnedNotificationPost(null);
     setActiveHashtag(null);
     setActiveTab(tabId);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -282,7 +292,7 @@ export const PublicSpace = () => {
           )}
 
           {/* Feed Header Tabs (only visible when browsing general feeds) */}
-          {['for-you', 'friends-following', 'saved', 'my-posts'].includes(activeTab) && (
+          {['for-you', 'friends-following', 'trending', 'saved', 'my-posts'].includes(activeTab) && (
             <div className="ps-feed-header">
               <button
                 onClick={() => handleTabSwitch('for-you')}
@@ -298,6 +308,14 @@ export const PublicSpace = () => {
               >
                 <Users size={16} />
                 <span>{t('publicSpace.friendsFollowing')}</span>
+              </button>
+
+              <button
+                onClick={() => handleTabSwitch('trending')}
+                className={`ps-tab-btn ${activeTab === 'trending' ? 'active' : ''}`}
+              >
+                <Flame size={16} />
+                <span>{t('publicSpace.trending')}</span>
               </button>
 
               <button
@@ -319,7 +337,7 @@ export const PublicSpace = () => {
           )}
 
           {/* Feed Mode: Render Composer + Post List */}
-          {['for-you', 'friends-following', 'my-posts', 'saved', 'hashtag'].includes(activeTab) && (
+          {['for-you', 'friends-following', 'trending', 'my-posts', 'saved', 'hashtag'].includes(activeTab) && (
             <>
               {/* Post Composer (Only shown on feeds if authenticated) */}
               {isAuthenticated && activeTab !== 'saved' && (
@@ -380,11 +398,15 @@ export const PublicSpace = () => {
                     <PostCard
                       key={post._id}
                       post={post}
-                      currentUserId={user?._id || user?.id}
+                      currentUser={user}
                       onPostUpdated={handlePostUpdated}
+                      onPostShared={(sharedPost) => {
+                        if (sharedPost) setPosts((prev) => [sharedPost, ...prev]);
+                        loadQuota();
+                      }}
                       onPostDeleted={handlePostDeleted}
-                      onSelectHashtag={handleSelectHashtag}
-                      onSelectUser={handleOpenUserProfile}
+                      onHashtagClick={handleSelectHashtag}
+                      onUserClick={handleOpenUserProfile}
                       showToast={showToast}
                     />
                   ))}
@@ -436,7 +458,7 @@ export const PublicSpace = () => {
             <NotificationsView
               onNotificationsUpdated={(count) => setUnreadNotifCount(count)}
               onSelectPost={(post) => {
-                setPosts([post]);
+                setPinnedNotificationPost(post);
                 setActiveTab('for-you');
               }}
               onSelectUser={handleOpenUserProfile}
@@ -461,6 +483,7 @@ export const PublicSpace = () => {
       {selectedUserForProfile && (
         <UserProfileModal
           targetUser={selectedUserForProfile}
+          currentUser={user}
           currentUserId={user?._id || user?.id}
           onClose={() => setSelectedUserForProfile(null)}
           showToast={showToast}
