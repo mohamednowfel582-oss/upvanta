@@ -317,7 +317,7 @@ export const DeviceSecuritySection = () => {
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <strong style={{ color: '#fff', fontSize: '0.96rem' }}>
+                      <strong style={{ color: 'var(--text-primary)', fontSize: '0.96rem' }}>
                         {dev.deviceName || `${dev.browserName} (${dev.deviceType})`}
                       </strong>
                       {dev.isCurrentDevice && (
@@ -431,7 +431,7 @@ export const DeviceSecuritySection = () => {
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <strong style={{ color: '#fff', fontSize: '0.96rem' }}>
+                        <strong style={{ color: 'var(--text-primary)', fontSize: '0.96rem' }}>
                           {sess.deviceName || `${sess.browserName} (${sess.deviceType})`}
                         </strong>
                         {isCurrent && (

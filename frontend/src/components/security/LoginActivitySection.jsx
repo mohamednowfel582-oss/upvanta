@@ -212,7 +212,7 @@ export const LoginActivitySection = ({ limit = 50 }) => {
         ) : activities.length === 0 ? (
           <div style={{ padding: 44, textAlign: 'center', color: 'var(--text-secondary)' }}>
             <Activity size={34} color="#3ea6ff" style={{ margin: '0 auto 10px' }} />
-            <h3 style={{ fontSize: '1rem', fontWeight: 600, color: '#fff' }}>
+            <h3 style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)' }}>
               {t('deviceSecurity.noLoginActivityTitle')}
             </h3>
             <p style={{ fontSize: '0.86rem', marginTop: 6, color: 'var(--text-muted)' }}>
@@ -241,7 +241,7 @@ export const LoginActivitySection = ({ limit = 50 }) => {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                       <DeviceIcon type={item.deviceType} />
                       <div>
-                        <div style={{ fontWeight: 600, color: '#fff' }}>
+                        <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
                           {item.browser || item.browserName}
                         </div>
                         <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>

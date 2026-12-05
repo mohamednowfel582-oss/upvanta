@@ -78,8 +78,8 @@ const getNotificationMeta = (type) => {
     default:
       return {
         icon: Bell,
-        color: '#ffffff',
-        bgColor: 'rgba(255, 255, 255, 0.1)'
+        color: '#1769E0',
+        bgColor: '#EAF3FF'
       };
   }
 };

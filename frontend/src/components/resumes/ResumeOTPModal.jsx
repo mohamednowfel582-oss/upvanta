@@ -134,7 +134,7 @@ export const ResumeOTPModal = ({ resume, version = 1, onVerified, onClose }) => 
               <KeyRound size={20} />
             </div>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1.15rem', color: '#ffffff' }}>Email Verification Required</h3>
+              <h3 id="resume-otp-title" style={{ margin: 0, fontSize: '1.15rem', color: 'var(--text-primary)' }}>Email Verification Required</h3>
               <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                 Unlock Version {version} of "{resume.title}"
               </p>
@@ -150,7 +150,7 @@ export const ResumeOTPModal = ({ resume, version = 1, onVerified, onClose }) => 
           <div style={{ marginBottom: '16px', padding: '12px', background: 'var(--bg-elevated)', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
               <ShieldCheck size={16} color="#818cf8" />
-              <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#f1f1f1' }}>Security Authentication Rule</span>
+              <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>Security Authentication Rule</span>
             </div>
             <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: '1.4' }}>
               Before initiating payment or generating your premium ATS resume PDF, verify ownership of your registered email address.
@@ -160,7 +160,7 @@ export const ResumeOTPModal = ({ resume, version = 1, onVerified, onClose }) => 
           {destination && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px', fontSize: '0.85rem', color: 'var(--text-primary)' }}>
               <Mail size={16} color="var(--text-muted)" />
-              <span>Code sent to: <strong style={{ color: '#ffffff' }}>{destination}</strong></span>
+              <span>Code sent to: <strong style={{ color: 'var(--text-primary)' }}>{destination}</strong></span>
             </div>
           )}
 
@@ -189,7 +189,7 @@ export const ResumeOTPModal = ({ resume, version = 1, onVerified, onClose }) => 
                   backgroundColor: 'var(--bg-surface)',
                   border: '1px solid var(--border-color)',
                   borderRadius: '8px',
-                  color: '#ffffff',
+                  color: 'var(--text-primary)',
                   outline: 'none',
                   fontFamily: 'monospace'
                 }}

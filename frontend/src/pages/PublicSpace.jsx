@@ -157,15 +157,23 @@ export const PublicSpace = () => {
     [activeTab, activeHashtag, user, showToast]
   );
 
-  // Initialize and handle URL params
+  // Initialize and handle URL params & query tab
   useEffect(() => {
     if (params?.tag) {
       setActiveHashtag(params.tag.replace(/^#/, ''));
       setActiveTab('hashtag');
-    } else if (params?.userId) {
+      return;
+    }
+    if (params?.userId) {
       setSelectedUserForProfile(params.userId);
     }
-  }, [params]);
+    const queryTab = new URLSearchParams(location?.search || '').get('tab');
+    const allowedTabs = ['for-you', 'friends-following', 'my-posts', 'saved', 'friends', 'notifications'];
+    if (queryTab && allowedTabs.includes(queryTab)) {
+      setActiveHashtag(null);
+      setActiveTab(queryTab);
+    }
+  }, [params, location?.search]);
 
   // Refresh feed when activeTab or activeHashtag changes
   useEffect(() => {
@@ -236,7 +244,7 @@ export const PublicSpace = () => {
         />
 
         {/* Center Column: Feed & Main Content */}
-        <main className="ps-feed-column">
+        <section className="ps-feed-column" aria-label="Community Feed">
           {/* Active Hashtag Filter Banner */}
           {activeHashtag && (
             <div
@@ -435,7 +443,7 @@ export const PublicSpace = () => {
               showToast={showToast}
             />
           )}
-        </main>
+        </section>
 
         {/* Right Column: Trending Hashtags & Widgets */}
         <TrendingWidget

@@ -125,7 +125,7 @@ export const LanguageHistory = () => {
         ) : history.length === 0 ? (
           <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-secondary)' }}>
             <ShieldCheck size={34} color="#3ea6ff" style={{ margin: '0 auto 10px' }} />
-            <h3 style={{ fontSize: '1rem', fontWeight: 600, color: '#fff' }}>{t('language.historyEmptyTitle')}</h3>
+            <h3 style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)' }}>{t('language.historyEmptyTitle')}</h3>
             <p style={{ fontSize: '0.86rem', marginTop: 6, color: 'var(--text-muted)' }}>
               {t('language.historyEmptyDesc')}
             </p>

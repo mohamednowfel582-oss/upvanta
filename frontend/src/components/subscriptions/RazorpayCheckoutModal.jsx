@@ -87,7 +87,7 @@ export const RazorpayCheckoutModal = ({ order, user, onSuccess, onClose }) => {
         key: order.keyId,
         amount: order.amountInPaise,
         currency: order.currency || 'INR',
-        name: 'VYLO Subscriptions',
+        name: 'UPVANTA Subscriptions',
         description: `${order.plan?.name} Tier Upgrade`,
         order_id: order.id,
         handler: async (response) => {
@@ -115,7 +115,7 @@ export const RazorpayCheckoutModal = ({ order, user, onSuccess, onClose }) => {
           email: user?.email
         },
         theme: {
-          color: '#ff0033'
+          color: '#1769E0'
         }
       };
 

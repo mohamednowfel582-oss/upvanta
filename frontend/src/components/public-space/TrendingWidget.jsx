@@ -176,7 +176,7 @@ export const TrendingWidget = ({
                   </div>
 
                   <div className="ps-req-user">
-                    <div className="ps-req-name">{requester.name || 'VYLO User'}</div>
+                    <div className="ps-req-name">{requester.name || 'UPVANTA Member'}</div>
                     <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                       @{requester.channelName || 'creator'}
                     </div>

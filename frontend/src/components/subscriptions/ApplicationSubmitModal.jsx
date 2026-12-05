@@ -15,7 +15,7 @@ import { subscriptionAPI } from '../../services/api';
 const APPLICATION_TYPES = [
   { value: 'GENERAL', label: 'General Creator Application' },
   { value: 'CREATOR_VERIFICATION', label: 'Channel & Profile Verification' },
-  { value: 'PARTNER_PROGRAM', label: 'VYLO Partner & Monetization Program' },
+  { value: 'PARTNER_PROGRAM', label: 'UPVANTA Partner & Career Program' },
   { value: 'EVENT_GRANT', label: 'Creator Event & Production Grant' },
   { value: 'JOB_APPLICATION', label: 'Platform Community Moderator Application' }
 ];
@@ -227,7 +227,7 @@ export const ApplicationSubmitModal = ({
                 <input
                   id="app-link"
                   type="url"
-                  placeholder="https://vylo.com/@yourchannel or portfolio site"
+                  placeholder="https://upvanta.com/u/yourprofile or portfolio site"
                   value={formData.portfolioLink}
                   onChange={(e) => setFormData({ ...formData, portfolioLink: e.target.value })}
                   disabled={loading || isQuotaExhausted}

@@ -35,8 +35,8 @@ export const ResumeInvoiceModal = ({ resume, payment, version, onClose }) => {
               <CheckCircle size={22} />
             </div>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1.15rem', color: '#ffffff' }}>Payment Verified & Unlocked</h3>
-              <p style={{ margin: 0, fontSize: '0.8rem', color: '#4ade80' }}>
+              <h3 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--text-primary)' }}>Payment Verified & Unlocked</h3>
+              <p style={{ margin: 0, fontSize: '0.8rem', color: '#15803D' }}>
                 Premium ATS PDF is ready for download
               </p>
             </div>

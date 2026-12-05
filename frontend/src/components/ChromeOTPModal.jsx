@@ -150,7 +150,7 @@ export const ChromeOTPModal = ({ challenge, onVerified, onClose }) => {
               <KeyRound size={20} />
             </div>
             <div>
-              <h3 id="chrome-otp-modal-title" style={{ margin: 0, fontSize: '1.08rem', color: '#ffffff' }}>
+              <h3 id="chrome-otp-modal-title" style={{ margin: 0, fontSize: '1.08rem', color: 'var(--text-primary)' }}>
                 {t('deviceSecurity.chromeOtpTitle')}
               </h3>
               <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
@@ -172,8 +172,8 @@ export const ChromeOTPModal = ({ challenge, onVerified, onClose }) => {
         <div className="vylo-modal-body">
           <div className="vylo-security-box">
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-              <ShieldCheck size={16} color="var(--brand-red)" />
-              <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#f1f1f1' }}>
+              <ShieldCheck size={16} color="var(--brand-primary)" />
+              <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                 {t('deviceSecurity.chromeSecurityBoxTitle')}
               </span>
             </div>
@@ -218,7 +218,7 @@ export const ChromeOTPModal = ({ challenge, onVerified, onClose }) => {
               >
                 <Mail size={16} color="#3ea6ff" />
                 <span>
-                  {t('deviceSecurity.otpSentTo')} <strong style={{ color: '#ffffff' }}>{destination}</strong>
+                  {t('deviceSecurity.otpSentTo')} <strong style={{ color: 'var(--text-primary)' }}>{destination}</strong>
                 </span>
               </div>
             )}

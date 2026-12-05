@@ -190,7 +190,7 @@ export const PostComposer = ({ user, quota, postingQuota, onPostCreated, showToa
         <div className="ps-quota-zero-warning">
           <AlertCircle size={18} color="#ef4444" style={{ flexShrink: 0 }} />
           <div>
-            <strong>Zero Friends Restriction:</strong> You currently have 0 accepted friends. Per VYLO guidelines, you need at least 1 accepted friend to publish posts (1 post/day).
+            <strong>Zero Friends Restriction:</strong> You currently have 0 accepted friends. Per UPVANTA guidelines, you need at least 1 accepted friend to publish posts (1 post/day).
           </div>
         </div>
       )}

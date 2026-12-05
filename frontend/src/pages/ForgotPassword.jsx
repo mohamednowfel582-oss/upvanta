@@ -233,7 +233,7 @@ export const ForgotPassword = () => {
                     type={method === 'EMAIL' ? 'email' : 'tel'}
                     placeholder={
                       method === 'EMAIL'
-                        ? 'e.g. alex@vylo.com'
+                        ? 'e.g. alex@upvanta.com'
                         : 'e.g. +1234567890 (with country code)'
                     }
                     value={identifier}
@@ -442,8 +442,8 @@ export const ForgotPassword = () => {
 
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.94rem', lineHeight: 1.6, marginBottom: 20 }}>
               A random temporary password containing{' '}
-              <strong style={{ color: '#fff' }}>strictly English letters</strong> has been generated and dispatched to your verified channel{' '}
-              (<strong style={{ color: '#fff' }}>{getMaskedIdentifier(identifier)}</strong>).
+              <strong style={{ color: 'var(--text-primary)' }}>strictly English letters</strong> has been generated and dispatched to your verified channel{' '}
+              (<strong style={{ color: 'var(--text-primary)' }}>{getMaskedIdentifier(identifier)}</strong>).
             </p>
 
             <DevInboxBanner />

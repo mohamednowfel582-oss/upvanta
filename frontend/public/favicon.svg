@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="upvantaGrad" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1769E0" />
+      <stop offset="100%" stop-color="#7656E8" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#upvantaGrad)" />
+  <path
+    d="M19 21V34.5C19 41.6797 24.8203 47.5 32 47.5C39.1797 47.5 45 41.6797 45 34.5V22"
+    stroke="#FFFFFF"
+    stroke-width="6.5"
+    stroke-linecap="round"
+  />
+  <path
+    d="M37 25L45 17L51 25"
+    stroke="#FFFFFF"
+    stroke-width="5.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

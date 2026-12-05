@@ -56,7 +56,7 @@ export const LanguageSelector = ({ variant = 'navbar' }) => {
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <span className="lang-code-pill">{item.badge}</span>
                 <div style={{ textAlign: 'left' }}>
-                  <div style={{ fontWeight: 600, fontSize: '0.92rem', color: '#ffffff' }}>
+                  <div style={{ fontWeight: 600, fontSize: '0.92rem', color: 'var(--text-primary)' }}>
                     {item.nativeName}
                   </div>
                   <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>

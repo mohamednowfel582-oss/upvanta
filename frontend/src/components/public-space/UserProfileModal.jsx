@@ -214,7 +214,7 @@ export const UserProfileModal = ({
                 </div>
                 <div>
                   <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: 0 }}>
-                    {targetUser?.name || 'VYLO Creator'}
+                    {targetUser?.name || 'UPVANTA Member'}
                   </h3>
                   <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
                     @{targetUser?.channelName || 'creator'}

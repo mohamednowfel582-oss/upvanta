@@ -54,7 +54,7 @@ export const ResumeVersionModal = ({ resume, onRestoreVersion, onDownloadVersion
               <History size={20} />
             </div>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1.15rem', color: '#ffffff' }}>{t('resumes.versionHistoryTitle')}</h3>
+              <h3 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--text-primary)' }}>{t('resumes.versionHistoryTitle')}</h3>
               <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                 {resume.title} — Current Version {resume.version || 1}
               </p>
@@ -71,7 +71,7 @@ export const ResumeVersionModal = ({ resume, onRestoreVersion, onDownloadVersion
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '12px', background: 'rgba(99, 102, 241, 0.08)', border: '1px solid rgba(99, 102, 241, 0.25)', borderRadius: '8px', marginBottom: '16px' }}>
             <AlertTriangle size={18} color="#818cf8" style={{ flexShrink: 0, marginTop: '2px' }} />
             <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: '1.4' }}>
-              <strong style={{ color: '#ffffff' }}>Version-Locked Billing Policy: </strong>
+              <strong style={{ color: 'var(--text-primary)' }}>Version-Locked Billing Policy: </strong>
               Each version snapshot is permanently preserved in history. Every new modified version requires a separate ₹50 payment to generate its ATS PDF. Prior paid versions remain permanently accessible.
             </div>
           </div>
@@ -110,7 +110,7 @@ export const ResumeVersionModal = ({ resume, onRestoreVersion, onDownloadVersion
                   >
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                        <span style={{ fontWeight: 600, color: '#ffffff', fontSize: '0.92rem' }}>
+                        <span style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.92rem' }}>
                           Version {entry.version}
                         </span>
                         {isCurrent && (

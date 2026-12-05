@@ -44,7 +44,7 @@ export const ResumeDashboard = ({
         <div className="empty-state-icon">
           <FileText size={48} color="#6366f1" />
         </div>
-        <h2 style={{ fontSize: '1.4rem', fontWeight: 600, color: '#ffffff', marginBottom: '8px' }}>
+        <h2 style={{ fontSize: '1.4rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
           {t('resumes.emptyTitle')}
         </h2>
         <p style={{ color: 'var(--text-secondary)', maxWidth: '460px', margin: '0 auto 24px', lineHeight: '1.5', fontSize: '0.9rem' }}>

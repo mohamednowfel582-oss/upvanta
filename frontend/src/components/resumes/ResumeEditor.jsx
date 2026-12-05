@@ -432,7 +432,7 @@ export const ResumeEditor = ({
 
     if (isEditing) {
       const confirmed = window.confirm(
-        'Saving changes will increment this resume to a new version.\n\nNote: In accordance with VYLO security policy, every newly created resume version requires a separate ₹50 payment to unlock its ATS PDF.\n\nDo you wish to proceed?'
+        'Saving changes will increment this resume to a new version.\n\nNote: In accordance with UPVANTA security policy, every newly created resume version requires a separate ₹50 payment to unlock its ATS PDF.\n\nDo you wish to proceed?'
       );
       if (!confirmed) return;
     }
@@ -705,7 +705,7 @@ export const ResumeEditor = ({
             {formData.experience.map((exp, idx) => (
               <div key={idx} className="card-item-entry">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                  <strong style={{ color: '#ffffff', fontSize: '0.95rem' }}>Position #{idx + 1}</strong>
+                  <strong style={{ color: 'var(--text-primary)', fontSize: '0.95rem' }}>Position #{idx + 1}</strong>
                   <button type="button" className="btn-icon-danger" onClick={() => handleRemoveExperience(idx)}>
                     <Trash2 size={16} />
                   </button>
@@ -798,7 +798,7 @@ export const ResumeEditor = ({
             {formData.education.map((edu, idx) => (
               <div key={idx} className="card-item-entry">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                  <strong style={{ color: '#ffffff' }}>Education #{idx + 1}</strong>
+                  <strong style={{ color: 'var(--text-primary)' }}>Education #{idx + 1}</strong>
                   <button type="button" className="btn-icon-danger" onClick={() => handleRemoveEducation(idx)}>
                     <Trash2 size={16} />
                   </button>
@@ -880,7 +880,7 @@ export const ResumeEditor = ({
             {formData.projects.map((proj, idx) => (
               <div key={idx} className="card-item-entry">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                  <strong style={{ color: '#ffffff' }}>Project #{idx + 1}</strong>
+                  <strong style={{ color: 'var(--text-primary)' }}>Project #{idx + 1}</strong>
                   <button type="button" className="btn-icon-danger" onClick={() => handleRemoveProject(idx)}>
                     <Trash2 size={16} />
                   </button>
@@ -948,7 +948,7 @@ export const ResumeEditor = ({
             {formData.certifications.map((cert, idx) => (
               <div key={idx} className="card-item-entry">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <strong style={{ color: '#ffffff' }}>Certification #{idx + 1}</strong>
+                  <strong style={{ color: 'var(--text-primary)' }}>Certification #{idx + 1}</strong>
                   <button type="button" className="btn-icon-danger" onClick={() => handleRemoveCertification(idx)}>
                     <Trash2 size={16} />
                   </button>
@@ -1008,7 +1008,7 @@ export const ResumeEditor = ({
             {formData.achievements.map((ach, idx) => (
               <div key={idx} className="card-item-entry">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <strong style={{ color: '#ffffff' }}>Achievement #{idx + 1}</strong>
+                  <strong style={{ color: 'var(--text-primary)' }}>Achievement #{idx + 1}</strong>
                   <button type="button" className="btn-icon-danger" onClick={() => handleRemoveAchievement(idx)}>
                     <Trash2 size={16} />
                   </button>
@@ -1068,7 +1068,7 @@ export const ResumeEditor = ({
                 <select
                   value={lang.proficiency || 'Fluent'}
                   onChange={(e) => handleUpdateLanguage(idx, 'proficiency', e.target.value)}
-                  style={{ flex: 1, padding: '10px', background: 'var(--bg-surface)', border: '1px solid var(--border-color)', color: '#ffffff', borderRadius: '6px' }}
+                  style={{ flex: 1, padding: '10px', background: 'var(--bg-surface)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', borderRadius: '6px' }}
                 >
                   <option value="Native">Native</option>
                   <option value="Fluent">Fluent</option>

@@ -49,7 +49,7 @@ export const ConfirmDialog = ({
             >
               <AlertTriangle size={20} />
             </div>
-            <h3 id="vylo-confirm-title" style={{ margin: 0, fontSize: '1.05rem', color: '#ffffff' }}>
+            <h3 id="vylo-confirm-title" style={{ margin: 0, fontSize: '1.05rem', color: 'var(--text-primary)' }}>
               {title}
             </h3>
           </div>

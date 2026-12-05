@@ -94,7 +94,7 @@ export const ResumeCheckoutModal = ({ resume, version, order, onSuccess, onClose
         key: order.keyId,
         amount: order.amountInPaise,
         currency: order.currency || 'INR',
-        name: 'VYLO Premium ATS Resume',
+        name: 'UPVANTA Premium ATS Resume',
         description: `Unlock Version ${version} of "${resume.title}"`,
         order_id: order.id,
         handler: async (response) => {
@@ -116,7 +116,7 @@ export const ResumeCheckoutModal = ({ resume, version, order, onSuccess, onClose
         },
         prefill: {
           name: resume.personalInfo?.fullName || 'Candidate',
-          email: resume.personalInfo?.email || 'user@vylo.com',
+          email: resume.personalInfo?.email || 'user@upvanta.com',
           contact: resume.personalInfo?.phone || ''
         },
         theme: {
@@ -148,7 +148,7 @@ export const ResumeCheckoutModal = ({ resume, version, order, onSuccess, onClose
               <CreditCard size={20} />
             </div>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1.15rem', color: '#ffffff' }}>Razorpay Payment Checkout</h3>
+              <h3 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--text-primary)' }}>Razorpay Payment Checkout</h3>
               <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                 Unlock Premium ATS PDF for Version {version}
               </p>
@@ -165,7 +165,7 @@ export const ResumeCheckoutModal = ({ resume, version, order, onSuccess, onClose
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px', background: 'var(--bg-elevated)', borderRadius: '10px', border: '1px solid var(--border-color)', marginBottom: '16px' }}>
             <div>
               <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Item: ATS Resume PDF Generation</div>
-              <div style={{ fontSize: '1.05rem', fontWeight: 600, color: '#ffffff', marginTop: '2px' }}>{resume.title} (v{version})</div>
+              <div style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '2px' }}>{resume.title} (v{version})</div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px' }}>Order ID: {order.orderId || order.id}</div>
             </div>
             <div style={{ textAlign: 'right' }}>

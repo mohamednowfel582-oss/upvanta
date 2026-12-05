@@ -41,11 +41,11 @@ export const DevInboxBanner = ({ onFillOTP }) => {
         <div>
           {latestItem.type === 'OTP' ? (
             <span>
-              Generated OTP: <strong style={{ color: '#ffffff', letterSpacing: '2px', fontSize: '1.05rem' }}>{latestItem.otp}</strong>
+              Generated OTP: <strong style={{ color: 'var(--text-primary)', letterSpacing: '2px', fontSize: '1.05rem' }}>{latestItem.otp}</strong>
             </span>
           ) : (
             <span>
-              Generated Temp Password: <strong style={{ color: '#4ade80', fontSize: '1rem' }}>{latestItem.tempPassword}</strong>
+              Generated Temp Password: <strong style={{ color: '#15803D', fontSize: '1rem' }}>{latestItem.tempPassword}</strong>
             </span>
           )}
         </div>

@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2, Play, Clock } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2, Clock } from 'lucide-react';
 import { Link, useNavigate } from '../Router';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { authAPI } from '../services/api';
 import { Alert } from '../components/Alert';
 import { ChromeOTPModal } from '../components/ChromeOTPModal';
+import { UpvantaLogo } from '../components/UpvantaLogo';
 
 export const Login = () => {
   const [identifier, setIdentifier] = useState('');
@@ -109,20 +110,8 @@ export const Login = () => {
     <div className="auth-page">
       <div className="auth-card">
         <div className="auth-header">
-          <div
-            style={{
-              width: 50,
-              height: 50,
-              borderRadius: 12,
-              background: 'var(--brand-red)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              margin: '0 auto 16px',
-              boxShadow: '0 4px 14px rgba(255, 0, 51, 0.4)'
-            }}
-          >
-            <Play size={24} fill="#ffffff" color="#ffffff" />
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}>
+            <UpvantaLogo size="lg" variant="light" />
           </div>
           <h1 className="auth-title">{t('auth.signInTitle')}</h1>
           <p className="auth-subtitle">

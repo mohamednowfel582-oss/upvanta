@@ -53,10 +53,10 @@ export const InvoiceModal = ({ invoice, onClose }) => {
           <div className="invoice-sheet-header">
             <div>
               <div className="invoice-brand">
-                <span className="brand-logo-box">V</span>
-                <span className="brand-name">VYLO<span>.</span></span>
+                <span className="brand-logo-box">U</span>
+                <span className="brand-name">UPVANTA<span>.</span></span>
               </div>
-              <p className="invoice-brand-sub">Platform Video-Sharing & Subscriptions</p>
+              <p className="invoice-brand-sub">Career Discovery, Resume & Subscriptions</p>
             </div>
             <div className="invoice-status-badge">
               <CheckCircle size={16} color="#2ba640" />
@@ -102,7 +102,7 @@ export const InvoiceModal = ({ invoice, onClose }) => {
                 <td>
                   <strong>{invoice.plan?.name || 'Subscription'} Tier Membership</strong>
                   <div className="invoice-item-sub">
-                    VYLO Creator & Applications Monthly Subscription
+                    UPVANTA Career & Applications Monthly Subscription
                   </div>
                 </td>
                 <td className="text-center">

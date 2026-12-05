@@ -184,13 +184,16 @@ export const AccountSecurity = () => {
       </div>
 
       {/* Module 6: Current Device, Policy, Trusted Devices & Active Sessions */}
-      <DeviceSecuritySection />
+      <div id="devices-sessions">
+        <DeviceSecuritySection />
+      </div>
 
       {/* Module 6: Login Activity Preview */}
       <LoginActivitySection limit={10} />
 
       {/* Module 5: Language Preferences Card */}
       <div
+        id="language-preferences"
         style={{
           background: 'var(--bg-surface)',
           border: '1px solid var(--border-color)',
@@ -242,7 +245,7 @@ export const AccountSecurity = () => {
         ) : history.length === 0 ? (
           <div style={{ padding: 48, textAlign: 'center', color: 'var(--text-secondary)' }}>
             <ShieldCheck size={36} color="#4ade80" style={{ margin: '0 auto 12px' }} />
-            <h3 style={{ fontSize: '1.05rem', fontWeight: 600, color: '#fff' }}>{t('security.noResetsTitle')}</h3>
+            <h3 style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-primary)' }}>{t('security.noResetsTitle')}</h3>
             <p style={{ fontSize: '0.88rem', marginTop: 6, color: 'var(--text-muted)' }}>
               {t('security.noResetsDesc')}
             </p>

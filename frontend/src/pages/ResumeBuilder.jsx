@@ -376,7 +376,7 @@ export const ResumeBuilder = () => {
           <div className="empty-state-icon">
             <FileText size={40} color="#6366f1" />
           </div>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: '#ffffff', marginBottom: '10px' }}>
+          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '10px' }}>
             {t('resumes.authTitle')}
           </h2>
           <p style={{ color: 'var(--text-secondary)', lineHeight: '1.5', fontSize: '0.92rem', marginBottom: '24px' }}>

@@ -18,8 +18,13 @@ export const ChangePassword = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const { mustChangePassword, updatePasswordSuccess, isAuthenticated } = useAuth();
+  const { mustChangePassword, updatePasswordSuccess, isAuthenticated, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+
+  // Wait for auth bootstrap before redirecting
+  if (authLoading) {
+    return null;
+  }
 
   // Redirect to login if unauthenticated
   if (!isAuthenticated) {

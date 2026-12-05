@@ -13,6 +13,12 @@ import { LoginActivity } from './pages/LoginActivity';
 import { PublicSpace } from './pages/PublicSpace';
 import { Subscriptions } from './pages/Subscriptions';
 import { ResumeBuilder } from './pages/ResumeBuilder';
+import { Internships } from './pages/Internships';
+import { Jobs } from './pages/Jobs';
+import { OnlineTrainings } from './pages/OnlineTrainings';
+import { OpportunityDetails } from './pages/OpportunityDetails';
+import { ProfileDashboard } from './pages/ProfileDashboard';
+import { Footer } from './components/Footer';
 
 function GlobalLanguageBanner() {
   const { languageNotice, languageError, clearLanguageError } = useLanguage();
@@ -53,12 +59,19 @@ export function App() {
                 <Route path="/register" element={<Register />} />
                 <Route path="/forgot-password" element={<ForgotPassword />} />
                 <Route path="/change-password" element={<ChangePassword />} />
+                <Route path="/internships" element={<Internships />} />
+                <Route path="/jobs" element={<Jobs />} />
+                <Route path="/trainings" element={<OnlineTrainings />} />
+                <Route path="/opportunities/:id" element={<OpportunityDetails />} />
+                <Route path="/profile" element={<ProfileDashboard />} />
+                <Route path="/dashboard" element={<ProfileDashboard />} />
                 <Route path="/account" element={<AccountSecurity />} />
                 <Route path="/security" element={<AccountSecurity />} />
                 <Route path="/login-activity" element={<LoginActivity />} />
                 <Route path="*" element={<Home />} />
               </Routes>
             </main>
+            <Footer />
           </div>
         </LanguageProvider>
       </AuthProvider>

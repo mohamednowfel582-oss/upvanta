@@ -1,16 +1,19 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 
+const getCurrentFullPath = () =>
+  window.location.pathname + window.location.search + window.location.hash;
+
 const RouterContext = createContext({
-  path: window.location.pathname,
+  path: getCurrentFullPath(),
   navigate: () => {}
 });
 
 export const Router = ({ children }) => {
-  const [path, setPath] = useState(window.location.pathname);
+  const [path, setPath] = useState(getCurrentFullPath());
 
   useEffect(() => {
     const handlePopState = () => {
-      setPath(window.location.pathname);
+      setPath(getCurrentFullPath());
     };
 
     window.addEventListener('popstate', handlePopState);
@@ -24,7 +27,19 @@ export const Router = ({ children }) => {
       window.history.pushState({}, '', to);
     }
     setPath(to);
-    window.scrollTo(0, 0);
+
+    const hashIndex = (to || '').indexOf('#');
+    if (hashIndex !== -1) {
+      const targetId = to.slice(hashIndex + 1);
+      setTimeout(() => {
+        const el = document.getElementById(targetId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }, 60);
+    } else {
+      window.scrollTo(0, 0);
+    }
   };
 
   return (
@@ -41,8 +56,13 @@ export const useNavigate = () => {
 
 export const useLocation = () => {
   const { path } = useContext(RouterContext);
-  const [pathname, search] = (path || '').split('?');
-  return { pathname: pathname || '/', search: search ? `?${search}` : '' };
+  const [withoutHash, hash] = (path || '').split('#');
+  const [pathname, search] = (withoutHash || '').split('?');
+  return {
+    pathname: pathname || '/',
+    search: search ? `?${search}` : '',
+    hash: hash ? `#${hash}` : ''
+  };
 };
 
 export const Link = ({ to, children, className = '', ...props }) => {
@@ -71,8 +91,8 @@ function matchRoute(routePath, currentPath) {
   if (!routePath) return { matched: false, params: {} };
   if (routePath === '*') return { matched: true, params: {} };
 
-  const cleanCurrentPath = (currentPath || '').split('?')[0].replace(/\/+$/, '') || '/';
-  const cleanRoutePath = routePath.split('?')[0].replace(/\/+$/, '') || '/';
+  const cleanCurrentPath = (currentPath || '').split('#')[0].split('?')[0].replace(/\/+$/, '') || '/';
+  const cleanRoutePath = routePath.split('#')[0].split('?')[0].replace(/\/+$/, '') || '/';
 
   if (cleanRoutePath === cleanCurrentPath) return { matched: true, params: {} };
   if (!cleanRoutePath.includes(':')) return { matched: false, params: {} };

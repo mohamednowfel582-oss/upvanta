@@ -152,7 +152,7 @@ export const FrenchOTPModal = ({
               <KeyRound size={20} />
             </div>
             <div>
-              <h3 id="french-otp-modal-title" style={{ margin: 0, fontSize: '1.1rem', color: '#ffffff' }}>
+              <h3 id="french-otp-modal-title" style={{ margin: 0, fontSize: '1.1rem', color: 'var(--text-primary)' }}>
                 {t('language.frenchModalTitle')}
               </h3>
               <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
@@ -168,8 +168,8 @@ export const FrenchOTPModal = ({
         <div className="vylo-modal-body">
           <div className="vylo-security-box">
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-              <ShieldCheck size={16} color="var(--brand-red)" />
-              <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#f1f1f1' }}>
+              <ShieldCheck size={16} color="var(--brand-primary)" />
+              <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                 {t('language.frenchSecurityTitle')}
               </span>
             </div>
@@ -207,7 +207,7 @@ export const FrenchOTPModal = ({
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px', fontSize: '0.85rem', color: 'var(--text-primary)' }}>
                   <Mail size={16} color="var(--text-muted)" />
                   <span>
-                    {t('language.codeSentTo')} <strong style={{ color: '#ffffff' }}>{destination}</strong>
+                    {t('language.codeSentTo')} <strong style={{ color: 'var(--text-primary)' }}>{destination}</strong>
                   </span>
                 </div>
               )}
