@@ -25,7 +25,7 @@ const Resume = require('../models/Resume');
 const UserSession = require('../models/UserSession');
 const LoginActivity = require('../models/LoginActivity');
 const WebhookEvent = require('../models/WebhookEvent');
-const { getTestDeliveryInbox, clearTestDeliveryInbox } = require('../services/deliveryService');
+const { getTestDeliveryInbox, clearTestDeliveryInbox, setEmailTransporterForTest } = require('../services/deliveryService');
 const { setRazorpayClientForTest, generateTestSignature } = require('../services/razorpayService');
 const { setGoogleVerifierForTest, signOAuthState, issueOneTimeExchangeCode, isGoogleOAuthConfigured, getGoogleCallbackUrl } = require('../services/googleAuthService');
 
@@ -45,11 +45,13 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
     clearTestDeliveryInbox();
     setRazorpayClientForTest(null);
     setGoogleVerifierForTest(null);
+    setEmailTransporterForTest(null);
   });
 
   after(() => {
     setRazorpayClientForTest(null);
     setGoogleVerifierForTest(null);
+    setEmailTransporterForTest(null);
   });
 
   async function registerFirefoxUser(name, email, password = 'Password123') {
@@ -578,6 +580,77 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
         process.env.GOOGLE_CLIENT_SECRET = prevSecret;
         process.env.GOOGLE_CALLBACK_URL = prevCb;
       }
+    });
+
+    test('Chrome OTP SMTP delivery sends 6-digit OTP to user email without logging OTP, enforces cooldown & handles SMTP failures', async () => {
+      await User.create({
+        name: 'Mohan Test',
+        email: 'mohan.otp@gmail.com',
+        password: 'Password123'
+      });
+
+      const sentMails = [];
+      setEmailTransporterForTest({
+        sendMail: async (mail) => {
+          sentMails.push(mail);
+          return { messageId: 'msg_smtp_001' };
+        }
+      });
+
+      const loggedLines = [];
+      const origLog = console.log;
+      console.log = (...args) => loggedLines.push(args.join(' '));
+      let loginRes;
+      try {
+        loginRes = await request(app)
+          .post('/api/auth/login')
+          .set('User-Agent', CHROME_UA)
+          .send({ email: 'mohan.otp@gmail.com', password: 'Password123' });
+      } finally {
+        console.log = origLog;
+      }
+
+      assert.strictEqual(loginRes.status, 200);
+      assert.strictEqual(loginRes.body.requiresOTP, true);
+      assert.strictEqual(loginRes.body.emailDelivered, true);
+      assert.strictEqual(loginRes.body.deliveryMode, 'smtp');
+      assert.strictEqual(sentMails.length, 1);
+      assert.strictEqual(sentMails[0].to, 'mohan.otp@gmail.com');
+      assert.match(sentMails[0].subject, /Chrome Security Verification/i);
+
+      const otpMatch = sentMails[0].text.match(/Verification Code:\s*(\d{6})/);
+      assert.ok(otpMatch, 'SMTP email body must include 6-digit OTP');
+      const emailedOtp = otpMatch[1];
+
+      // Ensure OTP value was NEVER logged to stdout
+      for (const line of loggedLines) {
+        assert.ok(!line.includes(emailedOtp), 'OTP must never be logged to console stdout');
+      }
+
+      // Resend immediately hits 60s cooldown
+      const resendCooldown = await request(app)
+        .post('/api/security/chrome-otp/request')
+        .set('User-Agent', CHROME_UA)
+        .send({ attemptId: loginRes.body.attemptId });
+      assert.strictEqual(resendCooldown.status, 429);
+      assert.strictEqual(resendCooldown.body.code, 'OTP_COOLDOWN_ACTIVE');
+
+      // When SMTP rejects after cooldown expires, resend returns 502 EMAIL_DELIVERY_FAILED cleanly
+      const LoginOTP = require('../models/LoginOTP');
+      const otpDoc = await LoginOTP.findOne({ attemptId: loginRes.body.attemptId, isUsed: false });
+      otpDoc.resendCooldownUntil = new Date(Date.now() - 1000);
+      setEmailTransporterForTest({
+        sendMail: async () => {
+          throw new Error('535 5.7.8 Username and Password not accepted');
+        }
+      });
+
+      const failedResend = await request(app)
+        .post('/api/security/chrome-otp/request')
+        .set('User-Agent', CHROME_UA)
+        .send({ attemptId: loginRes.body.attemptId });
+      assert.strictEqual(failedResend.status, 502);
+      assert.strictEqual(failedResend.body.code, 'EMAIL_DELIVERY_FAILED');
     });
   });
 });

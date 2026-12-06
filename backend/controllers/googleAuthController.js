@@ -233,23 +233,22 @@ async function authenticateVerifiedGoogleProfile(profile, req, res) {
     await LoginOTP.create({
       userId: user._id,
       attemptId,
+      loginActivityId: activity ? activity._id : null,
       action: 'CHROME_LOGIN_OTP',
-      otpHash,
-      channel: 'EMAIL',
-      destination: user.email,
+      email: user.email.toLowerCase(),
       ipAddress: clientInfo.ipAddress,
-      browserName: clientInfo.browserName,
-      deviceType: clientInfo.deviceType,
       deviceFingerprint,
+      otpHash,
       attemptCount: 0,
       maxAttempts: 3,
       isUsed: false,
       isLocked: false,
+      isVerified: false,
       expiresAt,
       resendCooldownUntil
     });
 
-    await sendLoginOTP({
+    const delivery = await sendLoginOTP({
       destination: user.email,
       otp: rawOTP,
       deviceName: clientInfo.deviceName,
@@ -268,10 +267,14 @@ async function authenticateVerifiedGoogleProfile(profile, req, res) {
       activityId: activity._id,
       channel: 'EMAIL',
       destination: maskDestination(user.email),
+      emailDelivered: Boolean(delivery?.delivered),
+      deliveryMode: delivery?.provider || 'dev_inbox_only',
       expiresInMinutes: OTP_EXPIRY_MINUTES,
       cooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
       deviceInfo: sanitizeClientDeviceSummary(clientInfo, deviceFingerprint),
-      message: 'Google identity verified. Chrome browser security requires email OTP verification before signing in.'
+      message: delivery?.delivered
+        ? 'Google identity verified. A 6-digit Chrome verification code has been emailed to you.'
+        : 'Google identity verified. Chrome browser security requires email OTP verification before signing in.'
     });
   }
 

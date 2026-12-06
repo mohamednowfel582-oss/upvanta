@@ -282,7 +282,7 @@ exports.login = async (req, res) => {
         isVerified: false
       });
 
-      await sendLoginOTP({
+      const delivery = await sendLoginOTP({
         destination: user.email,
         otp: rawOTP,
         deviceName: clientInfo.deviceName,
@@ -297,10 +297,14 @@ exports.login = async (req, res) => {
         code: 'CHROME_OTP_REQUIRED',
         attemptId,
         destination: maskDestination(user.email),
+        emailDelivered: Boolean(delivery?.delivered),
+        deliveryMode: delivery?.provider || 'dev_inbox_only',
         expiresAt,
         cooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
         deviceInfo: sanitizeClientDeviceSummary(clientInfo),
-        message: 'Google Chrome login detected. Please verify the 6-digit OTP sent to your registered email.'
+        message: delivery?.delivered
+          ? 'Google Chrome login detected. Please verify the 6-digit OTP emailed to your registered address.'
+          : 'Google Chrome login detected. Please verify the 6-digit OTP sent to your registered email.'
       });
     }
 

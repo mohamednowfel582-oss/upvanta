@@ -143,8 +143,8 @@ function validateProductionEnvironment() {
     process.exit(1);
   }
 
-  if (!process.env.EMAIL_WEBHOOK_URL) {
-    console.warn('[UPVANTA STARTUP ADVISORY] EMAIL_WEBHOOK_URL is not configured; OTP and invoice email delivery hooks are inactive.');
+  if (!process.env.EMAIL_WEBHOOK_URL && !(process.env.SMTP_USER && process.env.SMTP_PASS)) {
+    console.warn('[UPVANTA STARTUP ADVISORY] Neither SMTP credentials (SMTP_USER/SMTP_PASS) nor EMAIL_WEBHOOK_URL is configured; real OTP/invoice emails will not be delivered.');
   }
   if (!process.env.CORS_ORIGIN && !process.env.FRONTEND_URL) {
     console.warn('[UPVANTA STARTUP ADVISORY] CORS_ORIGIN/FRONTEND_URL is unset; only same-origin frontend deployments will pass browser CORS checks.');

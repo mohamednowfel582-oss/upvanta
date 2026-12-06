@@ -1,35 +1,207 @@
 /**
- * Delivery service for dispatching OTPs and temporary passwords
- * securely to verified email or mobile channels.
+ * UPVANTA Delivery Service
+ * Dispatches OTPs, temporary passwords, and invoices via:
+ *   1. Real SMTP transport (Nodemailer: Gmail App Password, SendGrid/Brevo/SES SMTP, etc.)
+ *   2. Optional transactional HTTP webhook (EMAIL_WEBHOOK_URL / SMS_WEBHOOK_URL)
+ *   3. Local non-production dev-inbox (for automated tests & dev-inbox UI testing only)
  *
- * In production, integrates with Nodemailer / SendGrid for email
- * and Twilio / AWS SNS for mobile SMS.
+ * SECURITY: Never logs plaintext OTP codes, temporary passwords, or SMTP credentials to stdout.
  */
 
+const nodemailer = require('nodemailer');
+
+const PLACEHOLDER_REGEX = /^(your_|replace_|<.*>$)/i;
 const IS_PROD = () => process.env.NODE_ENV === 'production';
 const IS_TEST_RUNNER =
   process.env.NODE_ENV === 'test' ||
   process.argv.some((arg) => String(arg).includes('tests'));
 const SHOULD_CAPTURE_INBOX = () => !IS_PROD() || IS_TEST_RUNNER;
 
+let customEmailTransporterForTest = null;
+const testDeliveryInbox = [];
+
+function setEmailTransporterForTest(transporter) {
+  customEmailTransporterForTest = transporter || null;
+}
+
+function maskDestination(str) {
+  if (!str) return '****';
+  if (str.includes('@')) {
+    const [name, domain] = str.split('@');
+    return `${name.slice(0, 2)}***@${domain}`;
+  }
+  return `${str.slice(0, 3)}****${str.slice(-2)}`;
+}
+
+function getSmtpConfig() {
+  const user = String(process.env.SMTP_USER || '').trim();
+  const pass = String(process.env.SMTP_PASS || '').trim();
+  const host = String(process.env.SMTP_HOST || (user.toLowerCase().endsWith('@gmail.com') ? 'smtp.gmail.com' : '')).trim();
+  const port = parseInt(process.env.SMTP_PORT || '465', 10);
+  const secure = process.env.SMTP_SECURE !== undefined
+    ? String(process.env.SMTP_SECURE).toLowerCase() === 'true'
+    : port === 465;
+  const from = String(process.env.SMTP_FROM || (user ? `UPVANTA Security <${user}>` : 'UPVANTA Security <no-reply@upvanta.com>')).trim();
+
+  const isConfigured = Boolean(
+    host &&
+    user &&
+    pass &&
+    !PLACEHOLDER_REGEX.test(host) &&
+    !PLACEHOLDER_REGEX.test(user) &&
+    !PLACEHOLDER_REGEX.test(pass)
+  );
+
+  return { isConfigured, host, port, secure, user, pass, from };
+}
+
+function isEmailProviderConfigured() {
+  if (customEmailTransporterForTest) return true;
+  if (getSmtpConfig().isConfigured) return true;
+  const webhook = String(process.env.EMAIL_WEBHOOK_URL || '').trim();
+  return Boolean(webhook && !PLACEHOLDER_REGEX.test(webhook));
+}
+
+function getActiveTransporter() {
+  if (customEmailTransporterForTest) {
+    return { transporter: customEmailTransporterForTest, from: getSmtpConfig().from };
+  }
+  const cfg = getSmtpConfig();
+  if (!cfg.isConfigured) return null;
+
+  const transporter = nodemailer.createTransport({
+    host: cfg.host,
+    port: cfg.port,
+    secure: cfg.secure,
+    auth: {
+      user: cfg.user,
+      pass: cfg.pass
+    },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000
+  });
+
+  return { transporter, from: cfg.from };
+}
+
 async function dispatchOptionalWebhook(url, payload) {
-  if (!url || typeof fetch !== 'function') return;
+  const cleanUrl = String(url || '').trim();
+  if (!cleanUrl || PLACEHOLDER_REGEX.test(cleanUrl) || typeof fetch !== 'function') {
+    return { attempted: false, delivered: false };
+  }
   try {
-    await fetch(url, {
+    const response = await fetch(cleanUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
+    if (!response.ok) {
+      const errMsg = `Webhook endpoint responded with HTTP ${response.status}`;
+      console.error('[DELIVERY SERVICE ERROR]', errMsg);
+      return { attempted: true, delivered: false, error: errMsg };
+    }
+    return { attempted: true, delivered: true };
   } catch (err) {
-    console.error('[DELIVERY SERVICE] Webhook delivery warning:', err.message);
+    console.error('[DELIVERY SERVICE ERROR] Webhook delivery failed:', err.message);
+    return { attempted: true, delivered: false, error: err.message };
   }
 }
 
-// In-memory test delivery inbox for automated test assertions
-const testDeliveryInbox = [];
+async function dispatchEmail({ destination, subject, text, html, webhookEvent, webhookPayload }) {
+  const smtp = getActiveTransporter();
+  let smtpAttempted = false;
+  let smtpDelivered = false;
+  let smtpMessageId = null;
+  let smtpError = null;
+
+  if (smtp) {
+    smtpAttempted = true;
+    try {
+      const info = await smtp.transporter.sendMail({
+        from: smtp.from,
+        to: destination,
+        subject,
+        text,
+        html
+      });
+      smtpDelivered = true;
+      smtpMessageId = info?.messageId || null;
+      if (process.env.NODE_ENV !== 'test') {
+        console.log(`[DELIVERY SERVICE] Email (${webhookEvent}) sent via SMTP to ${maskDestination(destination)}`);
+      }
+    } catch (err) {
+      smtpError = err?.message || 'SMTP sendMail failed';
+      console.error(
+        `[DELIVERY SERVICE ERROR] SMTP failed for ${webhookEvent} to ${maskDestination(destination)}: ${smtpError}`
+      );
+    }
+  }
+
+  const webhookResult = await dispatchOptionalWebhook(process.env.EMAIL_WEBHOOK_URL, {
+    event: webhookEvent,
+    channel: 'EMAIL',
+    destination,
+    ...webhookPayload
+  });
+
+  const attemptedRealDelivery = smtpAttempted || webhookResult.attempted;
+  const delivered = smtpDelivered || webhookResult.delivered;
+
+  if (!attemptedRealDelivery) {
+    const advisory = `[DELIVERY SERVICE ADVISORY] No SMTP or EMAIL_WEBHOOK_URL configured; ${webhookEvent} for ${maskDestination(destination)} queued only in local dev-inbox.`;
+    if (IS_PROD()) {
+      console.error(advisory);
+    } else if (process.env.NODE_ENV !== 'test') {
+      console.warn(advisory);
+    }
+  }
+
+  return {
+    success: !attemptedRealDelivery || delivered,
+    delivered,
+    attemptedRealDelivery,
+    provider: smtpDelivered ? 'smtp' : webhookResult.delivered ? 'webhook' : attemptedRealDelivery ? 'failed' : 'dev_inbox_only',
+    messageId: smtpMessageId,
+    error: delivered ? null : (smtpError || webhookResult.error || null)
+  };
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function buildOtpEmailTemplate({ title, subtitle, otp, detailsLines = [] }) {
+  const detailsText = detailsLines.length ? `\n${detailsLines.join('\n')}\n` : '';
+  const text = `${title}\n\n${subtitle}\n\nVerification Code: ${otp}\nValid for 10 minutes. Do not share this code with anyone.${detailsText}\n— UPVANTA Security`;
+
+  const detailsHtml = detailsLines.length
+    ? `<div style="margin-top:16px;padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;color:#475569;line-height:1.5;">${detailsLines
+        .map((line) => `<div>${escapeHtml(line)}</div>`)
+        .join('')}</div>`
+    : '';
+
+  const html = `
+    <div style="font-family:Inter,Arial,sans-serif;max-width:540px;margin:0 auto;padding:24px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;">
+      <div style="font-size:20px;font-weight:800;color:#1769E0;margin-bottom:6px;">UPVANTA</div>
+      <h2 style="margin:0 0 8px;font-size:18px;color:#0f172a;">${escapeHtml(title)}</h2>
+      <p style="margin:0 0 18px;font-size:14px;color:#475569;line-height:1.5;">${escapeHtml(subtitle)}</p>
+      <div style="padding:16px;text-align:center;background:#eff6ff;border:1px dashed #1769E0;border-radius:10px;">
+        <div style="font-size:30px;font-weight:800;letter-spacing:8px;color:#0f172a;font-family:monospace;">${escapeHtml(otp)}</div>
+      </div>
+      <p style="margin:14px 0 0;font-size:13px;color:#64748b;">This code expires in <strong>10 minutes</strong> and can only be used once. If you did not request this verification, secure your account immediately.</p>
+      ${detailsHtml}
+    </div>
+  `;
+
+  return { text, html };
+}
 
 /**
- * Deliver secure OTP to user's registered channel
+ * Deliver password reset OTP via registered Email or Mobile SMS channel
  */
 async function sendOTP({ destination, resetMethod, otp }) {
   if (SHOULD_CAPTURE_INBOX()) {
@@ -42,25 +214,37 @@ async function sendOTP({ destination, resetMethod, otp }) {
     });
   }
 
-  const webhookUrl = resetMethod === 'MOBILE' ? process.env.SMS_WEBHOOK_URL : process.env.EMAIL_WEBHOOK_URL;
-  await dispatchOptionalWebhook(webhookUrl, {
-    event: 'PASSWORD_RESET_OTP',
-    channel: resetMethod,
-    destination,
+  if (resetMethod === 'MOBILE') {
+    const wh = await dispatchOptionalWebhook(process.env.SMS_WEBHOOK_URL, {
+      event: 'PASSWORD_RESET_OTP',
+      channel: 'MOBILE',
+      destination,
+      otp
+    });
+    if (process.env.NODE_ENV !== 'test') {
+      console.log(`[DELIVERY SERVICE] Password reset SMS OTP processed for ${maskDestination(destination)}`);
+    }
+    return { success: !wh.attempted || wh.delivered, delivered: wh.delivered, attemptedRealDelivery: wh.attempted };
+  }
+
+  const { text, html } = buildOtpEmailTemplate({
+    title: 'Password Reset Verification Code',
+    subtitle: 'Use the 6-digit code below to verify your UPVANTA password recovery request.',
     otp
   });
 
-  if (process.env.NODE_ENV !== 'test' && !IS_PROD()) {
-    console.log(`[DELIVERY SERVICE] [DEV] Secure OTP dispatched to ${resetMethod} (${maskDestination(destination)}): ${otp}`);
-  } else if (IS_PROD()) {
-    console.log(`[DELIVERY SERVICE] Secure OTP dispatched to ${resetMethod} (${maskDestination(destination)})`);
-  }
-
-  return { success: true };
+  return await dispatchEmail({
+    destination,
+    subject: 'UPVANTA Password Reset OTP',
+    text,
+    html,
+    webhookEvent: 'PASSWORD_RESET_OTP',
+    webhookPayload: { otp }
+  });
 }
 
 /**
- * Deliver temporary password strictly through verified channel (Rule 12)
+ * Deliver temporary password strictly through verified channel
  */
 async function sendTemporaryPassword({ destination, resetMethod, tempPassword }) {
   if (SHOULD_CAPTURE_INBOX()) {
@@ -73,39 +257,30 @@ async function sendTemporaryPassword({ destination, resetMethod, tempPassword })
     });
   }
 
-  const webhookUrl = resetMethod === 'MOBILE' ? process.env.SMS_WEBHOOK_URL : process.env.EMAIL_WEBHOOK_URL;
-  await dispatchOptionalWebhook(webhookUrl, {
-    event: 'PASSWORD_RESET_TEMP_PASSWORD',
-    channel: resetMethod,
+  if (resetMethod === 'MOBILE') {
+    const wh = await dispatchOptionalWebhook(process.env.SMS_WEBHOOK_URL, {
+      event: 'PASSWORD_RESET_TEMP_PASSWORD',
+      channel: 'MOBILE',
+      destination,
+      tempPassword
+    });
+    if (process.env.NODE_ENV !== 'test') {
+      console.log(`[DELIVERY SERVICE] Temporary password SMS processed for ${maskDestination(destination)}`);
+    }
+    return { success: !wh.attempted || wh.delivered, delivered: wh.delivered, attemptedRealDelivery: wh.attempted };
+  }
+
+  const text = `Your UPVANTA temporary password is: ${tempPassword}\nPlease sign in and change your password immediately.`;
+  const html = `<div style="font-family:Inter,Arial,sans-serif;max-width:540px;padding:24px;"><h2>UPVANTA Temporary Password</h2><p>Your temporary password is: <strong>${escapeHtml(tempPassword)}</strong></p><p>You will be required to set a new permanent password right after signing in.</p></div>`;
+
+  return await dispatchEmail({
     destination,
-    tempPassword
+    subject: 'UPVANTA Temporary Recovery Password',
+    text,
+    html,
+    webhookEvent: 'PASSWORD_RESET_TEMP_PASSWORD',
+    webhookPayload: { tempPassword }
   });
-
-  if (process.env.NODE_ENV !== 'test' && !IS_PROD()) {
-    console.log(
-      `[DELIVERY SERVICE] [DEV] Temporary password dispatched to verified ${resetMethod} (${maskDestination(
-        destination
-      )}): ${tempPassword}`
-    );
-  } else if (IS_PROD()) {
-    console.log(
-      `[DELIVERY SERVICE] Temporary password dispatched to verified ${resetMethod} (${maskDestination(destination)})`
-    );
-  }
-
-  return { success: true };
-}
-
-/**
- * Helper to mask destination for logging safety
- */
-function maskDestination(str) {
-  if (!str) return '****';
-  if (str.includes('@')) {
-    const [name, domain] = str.split('@');
-    return `${name.slice(0, 2)}***@${domain}`;
-  }
-  return `${str.slice(0, 3)}****${str.slice(-2)}`;
 }
 
 /**
@@ -122,21 +297,17 @@ async function sendInvoiceEmail({ destination, invoice }) {
     });
   }
 
-  await dispatchOptionalWebhook(process.env.EMAIL_WEBHOOK_URL, {
-    event: 'SUBSCRIPTION_INVOICE',
-    channel: 'EMAIL',
+  const text = `UPVANTA Subscription Invoice ${invoice.invoiceId}\nPlan: ${invoice.plan?.name || ''}\nAmount: ₹${invoice.amount} INR`;
+  const html = `<div style="font-family:Inter,Arial,sans-serif;max-width:540px;padding:24px;"><h2>UPVANTA Payment Receipt</h2><p>Invoice ID: <strong>${escapeHtml(invoice.invoiceId)}</strong></p><p>Plan: <strong>${escapeHtml(invoice.plan?.name || '')}</strong></p><p>Amount Paid: <strong>₹${escapeHtml(String(invoice.amount))} INR</strong></p></div>`;
+
+  return await dispatchEmail({
     destination,
-    invoiceId: invoice.invoiceId,
-    invoice
+    subject: `UPVANTA Invoice ${invoice.invoiceId}`,
+    text,
+    html,
+    webhookEvent: 'SUBSCRIPTION_INVOICE',
+    webhookPayload: { invoiceId: invoice.invoiceId, invoice }
   });
-
-  if (process.env.NODE_ENV !== 'test') {
-    console.log(
-      `[DELIVERY SERVICE] Subscription Invoice ${invoice.invoiceId} (${invoice.plan.name} Tier - ₹${invoice.amount}) dispatched to ${maskDestination(destination)}`
-    );
-  }
-
-  return { success: true };
 }
 
 /**
@@ -154,23 +325,20 @@ async function sendResumeOTP({ destination, otp, resumeTitle }) {
     });
   }
 
-  await dispatchOptionalWebhook(process.env.EMAIL_WEBHOOK_URL, {
-    event: 'RESUME_OTP',
-    channel: 'EMAIL',
-    destination,
-    otp,
-    resumeTitle: resumeTitle || 'Resume'
+  const { text, html } = buildOtpEmailTemplate({
+    title: 'ATS Resume Payment Verification Code',
+    subtitle: `Confirm your identity before unlocking PDF download for "${resumeTitle || 'Resume'}".`,
+    otp
   });
 
-  if (process.env.NODE_ENV !== 'test' && !IS_PROD()) {
-    console.log(
-      `[DELIVERY SERVICE] [DEV] Resume Verification OTP dispatched to email (${maskDestination(destination)}) for "${resumeTitle}": ${otp}`
-    );
-  } else if (IS_PROD()) {
-    console.log(`[DELIVERY SERVICE] Resume Verification OTP dispatched to email (${maskDestination(destination)})`);
-  }
-
-  return { success: true };
+  return await dispatchEmail({
+    destination,
+    subject: 'UPVANTA Resume Verification OTP',
+    text,
+    html,
+    webhookEvent: 'RESUME_OTP',
+    webhookPayload: { otp, resumeTitle: resumeTitle || 'Resume' }
+  });
 }
 
 /**
@@ -189,24 +357,20 @@ async function sendLanguageOTP({ destination, otp, languageName = 'French' }) {
     });
   }
 
-  await dispatchOptionalWebhook(process.env.EMAIL_WEBHOOK_URL, {
-    event: 'LANGUAGE_OTP',
-    channel: 'EMAIL',
-    destination,
-    otp,
-    languageCode: 'fr',
-    languageName
+  const { text, html } = buildOtpEmailTemplate({
+    title: 'French Language Verification Code',
+    subtitle: `Verify your email address to activate ${languageName} language preferences on UPVANTA.`,
+    otp
   });
 
-  if (process.env.NODE_ENV !== 'test' && !IS_PROD()) {
-    console.log(
-      `[DELIVERY SERVICE] [DEV] Language Switch OTP dispatched to email (${maskDestination(destination)}) for ${languageName}: ${otp}`
-    );
-  } else if (IS_PROD()) {
-    console.log(`[DELIVERY SERVICE] Language Switch OTP dispatched to email (${maskDestination(destination)})`);
-  }
-
-  return { success: true };
+  return await dispatchEmail({
+    destination,
+    subject: 'UPVANTA Language Security OTP',
+    text,
+    html,
+    webhookEvent: 'LANGUAGE_OTP',
+    webhookPayload: { otp, languageCode: 'fr', languageName }
+  });
 }
 
 /**
@@ -226,37 +390,31 @@ async function sendLoginOTP({ destination, otp, deviceName = 'Google Chrome', ip
     });
   }
 
-  await dispatchOptionalWebhook(process.env.EMAIL_WEBHOOK_URL, {
-    event: 'CHROME_LOGIN_OTP',
-    channel: 'EMAIL',
-    destination,
+  const { text, html } = buildOtpEmailTemplate({
+    title: 'Chrome Login Security Verification',
+    subtitle: 'A sign-in attempt to your UPVANTA account using Google Chrome requires email verification.',
     otp,
-    deviceName,
-    ipAddress,
-    location
+    detailsLines: [
+      `Device: ${deviceName}`,
+      `IP Address: ${ipAddress || 'Unavailable'}`,
+      `Location: ${location || 'Unavailable'}`
+    ]
   });
 
-  if (process.env.NODE_ENV !== 'test' && !IS_PROD()) {
-    console.log(
-      `[DELIVERY SERVICE] [DEV] Chrome Login Security OTP dispatched to email (${maskDestination(destination)}) for "${deviceName}": ${otp}`
-    );
-  } else if (IS_PROD()) {
-    console.log(`[DELIVERY SERVICE] Chrome Login Security OTP dispatched to email (${maskDestination(destination)})`);
-  }
-
-  return { success: true };
+  return await dispatchEmail({
+    destination,
+    subject: 'UPVANTA Chrome Security Verification Code',
+    text,
+    html,
+    webhookEvent: 'CHROME_LOGIN_OTP',
+    webhookPayload: { otp, deviceName, ipAddress, location }
+  });
 }
 
-/**
- * Get test delivery inbox (used by automated tests)
- */
 function getTestDeliveryInbox() {
   return testDeliveryInbox;
 }
 
-/**
- * Clear test delivery inbox
- */
 function clearTestDeliveryInbox() {
   testDeliveryInbox.length = 0;
 }
@@ -270,5 +428,7 @@ module.exports = {
   sendLoginOTP,
   getTestDeliveryInbox,
   clearTestDeliveryInbox,
-  maskDestination
+  maskDestination,
+  isEmailProviderConfigured,
+  setEmailTransporterForTest
 };

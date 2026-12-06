@@ -244,13 +244,21 @@ exports.requestChromeLoginOTP = async (req, res) => {
       });
     }
 
-    await sendLoginOTP({
+    const delivery = await sendLoginOTP({
       destination: user.email,
       otp: rawOTP,
       deviceName: clientInfo.deviceName,
       ipAddress: clientInfo.ipAddress,
       location: clientInfo.location?.label
     });
+
+    if (delivery?.attemptedRealDelivery && !delivery.delivered) {
+      return res.status(502).json({
+        success: false,
+        code: 'EMAIL_DELIVERY_FAILED',
+        message: 'Failed to deliver Chrome verification OTP email. Please check email provider configuration and try again.'
+      });
+    }
 
     return res.status(200).json({
       success: true,
@@ -259,6 +267,8 @@ exports.requestChromeLoginOTP = async (req, res) => {
       code: 'CHROME_OTP_SENT',
       attemptId: resolvedAttemptId,
       destination: maskDestination(user.email),
+      emailDelivered: Boolean(delivery?.delivered),
+      deliveryMode: delivery?.provider || 'dev_inbox_only',
       expiresAt,
       cooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
       deviceInfo: sanitizeClientDeviceSummary(clientInfo),
