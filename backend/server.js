@@ -1,4 +1,7 @@
-require('dotenv').config();
+const path = require('path');
+if (process.env.NODE_ENV !== 'test') {
+  require('dotenv').config({ path: path.join(__dirname, '.env') });
+}
 const express = require('express');
 const cors = require('cors');
 const mongoose = require('mongoose');
@@ -66,7 +69,6 @@ app.post('/api/payments/razorpay/webhook', express.raw({ type: 'application/json
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 
-const path = require('path');
 const fs = require('fs');
 const uploadsDir = path.join(__dirname, 'uploads');
 if (!fs.existsSync(uploadsDir)) {

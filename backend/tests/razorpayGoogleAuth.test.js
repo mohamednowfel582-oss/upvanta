@@ -27,7 +27,7 @@ const LoginActivity = require('../models/LoginActivity');
 const WebhookEvent = require('../models/WebhookEvent');
 const { getTestDeliveryInbox, clearTestDeliveryInbox } = require('../services/deliveryService');
 const { setRazorpayClientForTest, generateTestSignature } = require('../services/razorpayService');
-const { setGoogleVerifierForTest, signOAuthState, issueOneTimeExchangeCode } = require('../services/googleAuthService');
+const { setGoogleVerifierForTest, signOAuthState, issueOneTimeExchangeCode, isGoogleOAuthConfigured, getGoogleCallbackUrl } = require('../services/googleAuthService');
 
 const FIREFOX_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:124.0) Gecko/20100101 Firefox/124.0';
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -557,6 +557,27 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
       const badCb = await request(app).get('/api/auth/google/callback?code=fake&state=tampered.state');
       assert.strictEqual(badCb.status, 302);
       assert.ok(badCb.headers.location.includes('oauthError='));
+    });
+
+    test('Google OAuth configuration check accepts valid secrets and rejects placeholder values', async () => {
+      const prevId = process.env.GOOGLE_CLIENT_ID;
+      const prevSecret = process.env.GOOGLE_CLIENT_SECRET;
+      const prevCb = process.env.GOOGLE_CALLBACK_URL;
+      try {
+        process.env.GOOGLE_CLIENT_ID = 'your_google_oauth_client_id';
+        process.env.GOOGLE_CLIENT_SECRET = 'your_google_oauth_client_secret';
+        assert.strictEqual(isGoogleOAuthConfigured(), false);
+
+        process.env.GOOGLE_CLIENT_ID = ' 1234567890-abc.apps.googleusercontent.com ';
+        process.env.GOOGLE_CLIENT_SECRET = 'GOCSPX-random_your_secret_value';
+        process.env.GOOGLE_CALLBACK_URL = 'http://localhost:5000/api/auth/google/callback';
+        assert.strictEqual(isGoogleOAuthConfigured(), true);
+        assert.strictEqual(getGoogleCallbackUrl(), 'http://localhost:5000/api/auth/google/callback');
+      } finally {
+        process.env.GOOGLE_CLIENT_ID = prevId;
+        process.env.GOOGLE_CLIENT_SECRET = prevSecret;
+        process.env.GOOGLE_CALLBACK_URL = prevCb;
+      }
     });
   });
 });

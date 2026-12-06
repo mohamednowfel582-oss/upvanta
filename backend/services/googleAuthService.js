@@ -15,17 +15,20 @@ const exchangeCodeStore = new Map();
 
 let customGoogleVerifierForTest = null;
 
+const PLACEHOLDER_REGEX = /^(your_|replace_|<.*>$)/i;
+
 function getGoogleClientId() {
-  return process.env.GOOGLE_CLIENT_ID || '';
+  return String(process.env.GOOGLE_CLIENT_ID || '').trim();
 }
 
 function getGoogleClientSecret() {
-  return process.env.GOOGLE_CLIENT_SECRET || '';
+  return String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
 }
 
 function getGoogleCallbackUrl(req) {
-  if (process.env.GOOGLE_CALLBACK_URL && !process.env.GOOGLE_CALLBACK_URL.includes('your_')) {
-    return process.env.GOOGLE_CALLBACK_URL;
+  const configured = String(process.env.GOOGLE_CALLBACK_URL || '').trim();
+  if (configured && !PLACEHOLDER_REGEX.test(configured)) {
+    return configured;
   }
   if (req) {
     const protocol = req.headers['x-forwarded-proto'] ? String(req.headers['x-forwarded-proto']).split(',')[0].trim() : req.protocol;
@@ -41,7 +44,7 @@ function isGoogleOAuthConfigured() {
   const clientId = getGoogleClientId();
   const clientSecret = getGoogleClientSecret();
   if (!clientId || !clientSecret) return false;
-  if (clientId.includes('your_') || clientSecret.includes('your_')) return false;
+  if (PLACEHOLDER_REGEX.test(clientId) || PLACEHOLDER_REGEX.test(clientSecret)) return false;
   return true;
 }
 
