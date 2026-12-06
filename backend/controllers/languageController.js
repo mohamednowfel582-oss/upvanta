@@ -256,11 +256,19 @@ exports.requestFrenchOTP = async (req, res) => {
     });
 
     // Dispatch via delivery service (never returned in API response)
-    await sendLanguageOTP({
+    const delivery = await sendLanguageOTP({
       destination: targetEmail,
       otp: rawOTP,
       languageName: 'French'
     });
+
+    if (delivery?.attemptedRealDelivery && !delivery.delivered) {
+      return res.status(502).json({
+        success: false,
+        code: 'EMAIL_DELIVERY_FAILED',
+        message: 'Failed to send French verification OTP email. Please try again later.'
+      });
+    }
 
     return res.status(200).json({
       success: true,

@@ -256,6 +256,14 @@ async function authenticateVerifiedGoogleProfile(profile, req, res) {
       location: clientInfo.location?.label || 'Unavailable'
     });
 
+    if (delivery?.attemptedRealDelivery && !delivery.delivered) {
+      return res.status(502).json({
+        success: false,
+        code: 'EMAIL_DELIVERY_FAILED',
+        message: 'We could not send your Chrome verification OTP email right now. Please try again shortly.'
+      });
+    }
+
     return res.status(200).json({
       success: true,
       requiresOTP: true,

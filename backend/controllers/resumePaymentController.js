@@ -136,11 +136,19 @@ exports.requestResumeOTP = async (req, res) => {
     });
 
     // Dispatch OTP through delivery service (captured in testDeliveryInbox)
-    await sendResumeOTP({
+    const delivery = await sendResumeOTP({
       destination: targetEmail,
       otp: rawOTP,
       resumeTitle: resume.title
     });
+
+    if (delivery?.attemptedRealDelivery && !delivery.delivered) {
+      return res.status(502).json({
+        success: false,
+        code: 'EMAIL_DELIVERY_FAILED',
+        message: 'Failed to send resume verification OTP email. Please try again later.'
+      });
+    }
 
     return res.status(200).json({
       success: true,

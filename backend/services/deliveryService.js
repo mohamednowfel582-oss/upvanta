@@ -1,13 +1,15 @@
 /**
  * UPVANTA Delivery Service
  * Dispatches OTPs, temporary passwords, and invoices via:
- *   1. Real SMTP transport (Nodemailer: Gmail App Password, SendGrid/Brevo/SES SMTP, etc.)
- *   2. Optional transactional HTTP webhook (EMAIL_WEBHOOK_URL / SMS_WEBHOOK_URL)
- *   3. Local non-production dev-inbox (for automated tests & dev-inbox UI testing only)
+ *   1. Resend Email API over HTTPS (port 443 — primary email transport)
+ *   2. Optional SMTP fallback (Nodemailer) when Resend is not configured
+ *   3. Optional transactional HTTP webhook (EMAIL_WEBHOOK_URL / SMS_WEBHOOK_URL)
+ *   4. Local non-production dev-inbox (for automated tests & dev-inbox UI testing only)
  *
- * SECURITY: Never logs plaintext OTP codes, temporary passwords, or SMTP credentials to stdout.
+ * SECURITY: Never logs plaintext OTP codes, temporary passwords, API keys, or SMTP credentials to stdout.
  */
 
+const { Resend } = require('resend');
 const nodemailer = require('nodemailer');
 
 const PLACEHOLDER_REGEX = /^(your_|replace_|<.*>$)/i;
@@ -17,11 +19,21 @@ const IS_TEST_RUNNER =
   process.argv.some((arg) => String(arg).includes('tests'));
 const SHOULD_CAPTURE_INBOX = () => !IS_PROD() || IS_TEST_RUNNER;
 
+let customResendClientForTest = null;
 let customEmailTransporterForTest = null;
 const testDeliveryInbox = [];
 
+function setResendClientForTest(client) {
+  customResendClientForTest = client || null;
+}
+
 function setEmailTransporterForTest(transporter) {
   customEmailTransporterForTest = transporter || null;
+}
+
+function sanitizeProviderError(message, fallback = 'Email provider delivery failed') {
+  const raw = String(message || fallback).trim() || fallback;
+  return raw.replace(/\bre_[A-Za-z0-9_]+\b/g, 're_[REDACTED]');
 }
 
 function maskDestination(str) {
@@ -33,6 +45,22 @@ function maskDestination(str) {
   return `${str.slice(0, 3)}****${str.slice(-2)}`;
 }
 
+function getResendConfig() {
+  const apiKey = String(process.env.RESEND_API_KEY || '').trim();
+  const rawFrom = String(process.env.EMAIL_FROM || process.env.SMTP_FROM || '').trim();
+  const from = rawFrom && !PLACEHOLDER_REGEX.test(rawFrom)
+    ? rawFrom
+    : 'UPVANTA Security <onboarding@resend.dev>';
+
+  const isConfigured = Boolean(
+    apiKey &&
+    !PLACEHOLDER_REGEX.test(apiKey) &&
+    /^re_/i.test(apiKey)
+  );
+
+  return { isConfigured, apiKey, from };
+}
+
 function getSmtpConfig() {
   const user = String(process.env.SMTP_USER || '').trim();
   const pass = String(process.env.SMTP_PASS || '').trim();
@@ -41,7 +69,7 @@ function getSmtpConfig() {
   const secure = process.env.SMTP_SECURE !== undefined
     ? String(process.env.SMTP_SECURE).toLowerCase() === 'true'
     : port === 465;
-  const from = String(process.env.SMTP_FROM || (user ? `UPVANTA Security <${user}>` : 'UPVANTA Security <no-reply@upvanta.com>')).trim();
+  const from = String(process.env.EMAIL_FROM || process.env.SMTP_FROM || (user ? `UPVANTA Security <${user}>` : 'UPVANTA Security <no-reply@upvanta.com>')).trim();
 
   const isConfigured = Boolean(
     host &&
@@ -56,10 +84,20 @@ function getSmtpConfig() {
 }
 
 function isEmailProviderConfigured() {
-  if (customEmailTransporterForTest) return true;
+  if (customResendClientForTest || customEmailTransporterForTest) return true;
+  if (getResendConfig().isConfigured) return true;
   if (getSmtpConfig().isConfigured) return true;
   const webhook = String(process.env.EMAIL_WEBHOOK_URL || '').trim();
   return Boolean(webhook && !PLACEHOLDER_REGEX.test(webhook));
+}
+
+function getActiveResendClient() {
+  const cfg = getResendConfig();
+  if (customResendClientForTest) {
+    return { client: customResendClientForTest, from: cfg.from };
+  }
+  if (!cfg.isConfigured) return null;
+  return { client: new Resend(cfg.apiKey), from: cfg.from };
 }
 
 function getActiveTransporter() {
@@ -108,14 +146,101 @@ async function dispatchOptionalWebhook(url, payload) {
   }
 }
 
+function getEmailProviderSummary() {
+  const resendCfg = getResendConfig();
+  const smtpCfg = getSmtpConfig();
+  const webhook = String(process.env.EMAIL_WEBHOOK_URL || '').trim();
+  const webhookConfigured = Boolean(webhook && !PLACEHOLDER_REGEX.test(webhook));
+
+  if (customResendClientForTest || resendCfg.isConfigured) {
+    return {
+      configured: true,
+      primaryTransport: 'resend',
+      from: resendCfg.from,
+      webhookConfigured
+    };
+  }
+  if (customEmailTransporterForTest || smtpCfg.isConfigured) {
+    return {
+      configured: true,
+      primaryTransport: 'smtp',
+      from: smtpCfg.from,
+      webhookConfigured
+    };
+  }
+  if (webhookConfigured) {
+    return {
+      configured: true,
+      primaryTransport: 'webhook',
+      from: resendCfg.from,
+      webhookConfigured: true
+    };
+  }
+  return {
+    configured: false,
+    primaryTransport: 'dev_inbox_only',
+    from: resendCfg.from,
+    webhookConfigured: false
+  };
+}
+
 async function dispatchEmail({ destination, subject, text, html, webhookEvent, webhookPayload }) {
-  const smtp = getActiveTransporter();
+  const resendActive = (!customEmailTransporterForTest || customResendClientForTest)
+    ? getActiveResendClient()
+    : null;
+  const smtp = resendActive ? null : getActiveTransporter();
+
+  let resendAttempted = false;
+  let resendDelivered = false;
+  let resendMessageId = null;
+  let resendError = null;
+
+  if (resendActive) {
+    resendAttempted = true;
+    try {
+      const response = await resendActive.client.emails.send({
+        from: resendActive.from,
+        to: [destination],
+        subject,
+        text,
+        html
+      });
+
+      if (response?.error) {
+        resendError = sanitizeProviderError(
+          response.error.message || response.error.name || 'Resend rejected email request'
+        );
+        console.error(
+          `[DELIVERY SERVICE ERROR] Resend rejected ${webhookEvent} for ${maskDestination(destination)}: ${resendError}`
+        );
+      } else if (response?.data?.id) {
+        resendDelivered = true;
+        resendMessageId = response.data.id;
+        if (process.env.NODE_ENV !== 'test') {
+          console.log(
+            `[DELIVERY SERVICE] Email (${webhookEvent}) accepted by Resend for ${maskDestination(destination)} (id: ${resendMessageId})`
+          );
+        }
+      } else {
+        resendError = 'Resend API returned no message id or error payload';
+        console.error(
+          `[DELIVERY SERVICE ERROR] Unexpected Resend response for ${webhookEvent} to ${maskDestination(destination)}`
+        );
+      }
+    } catch (err) {
+      resendError = sanitizeProviderError(err?.message, 'Resend HTTPS request failed');
+      console.error(
+        `[DELIVERY SERVICE ERROR] Resend request failed for ${webhookEvent} to ${maskDestination(destination)}: ${resendError}`
+      );
+    }
+  }
+
   let smtpAttempted = false;
   let smtpDelivered = false;
   let smtpMessageId = null;
   let smtpError = null;
 
-  if (smtp) {
+  if (!resendAttempted && smtp) {
     smtpAttempted = true;
     try {
       const info = await smtp.transporter.sendMail({
@@ -131,7 +256,7 @@ async function dispatchEmail({ destination, subject, text, html, webhookEvent, w
         console.log(`[DELIVERY SERVICE] Email (${webhookEvent}) sent via SMTP to ${maskDestination(destination)}`);
       }
     } catch (err) {
-      smtpError = err?.message || 'SMTP sendMail failed';
+      smtpError = sanitizeProviderError(err?.message, 'SMTP sendMail failed');
       console.error(
         `[DELIVERY SERVICE ERROR] SMTP failed for ${webhookEvent} to ${maskDestination(destination)}: ${smtpError}`
       );
@@ -145,11 +270,11 @@ async function dispatchEmail({ destination, subject, text, html, webhookEvent, w
     ...webhookPayload
   });
 
-  const attemptedRealDelivery = smtpAttempted || webhookResult.attempted;
-  const delivered = smtpDelivered || webhookResult.delivered;
+  const attemptedRealDelivery = resendAttempted || smtpAttempted || webhookResult.attempted;
+  const delivered = resendDelivered || smtpDelivered || webhookResult.delivered;
 
   if (!attemptedRealDelivery) {
-    const advisory = `[DELIVERY SERVICE ADVISORY] No SMTP or EMAIL_WEBHOOK_URL configured; ${webhookEvent} for ${maskDestination(destination)} queued only in local dev-inbox.`;
+    const advisory = `[DELIVERY SERVICE ADVISORY] No RESEND_API_KEY, SMTP, or EMAIL_WEBHOOK_URL configured; ${webhookEvent} for ${maskDestination(destination)} queued only in local dev-inbox.`;
     if (IS_PROD()) {
       console.error(advisory);
     } else if (process.env.NODE_ENV !== 'test') {
@@ -157,13 +282,25 @@ async function dispatchEmail({ destination, subject, text, html, webhookEvent, w
     }
   }
 
+  const provider = resendDelivered
+    ? 'resend'
+    : smtpDelivered
+      ? 'smtp'
+      : webhookResult.delivered
+        ? 'webhook'
+        : resendAttempted
+          ? 'resend_failed'
+          : attemptedRealDelivery
+            ? 'failed'
+            : 'dev_inbox_only';
+
   return {
     success: !attemptedRealDelivery || delivered,
     delivered,
     attemptedRealDelivery,
-    provider: smtpDelivered ? 'smtp' : webhookResult.delivered ? 'webhook' : attemptedRealDelivery ? 'failed' : 'dev_inbox_only',
-    messageId: smtpMessageId,
-    error: delivered ? null : (smtpError || webhookResult.error || null)
+    provider,
+    messageId: resendMessageId || smtpMessageId || null,
+    error: delivered ? null : (resendError || smtpError || webhookResult.error || null)
   };
 }
 
@@ -430,5 +567,7 @@ module.exports = {
   clearTestDeliveryInbox,
   maskDestination,
   isEmailProviderConfigured,
+  getEmailProviderSummary,
+  setResendClientForTest,
   setEmailTransporterForTest
 };

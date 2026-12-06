@@ -25,7 +25,7 @@ const Resume = require('../models/Resume');
 const UserSession = require('../models/UserSession');
 const LoginActivity = require('../models/LoginActivity');
 const WebhookEvent = require('../models/WebhookEvent');
-const { getTestDeliveryInbox, clearTestDeliveryInbox, setEmailTransporterForTest } = require('../services/deliveryService');
+const { getTestDeliveryInbox, clearTestDeliveryInbox, setResendClientForTest, setEmailTransporterForTest, sendOTP, isEmailProviderConfigured } = require('../services/deliveryService');
 const { setRazorpayClientForTest, generateTestSignature } = require('../services/razorpayService');
 const { setGoogleVerifierForTest, signOAuthState, issueOneTimeExchangeCode, isGoogleOAuthConfigured, getGoogleCallbackUrl } = require('../services/googleAuthService');
 
@@ -45,12 +45,14 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
     clearTestDeliveryInbox();
     setRazorpayClientForTest(null);
     setGoogleVerifierForTest(null);
+    setResendClientForTest(null);
     setEmailTransporterForTest(null);
   });
 
   after(() => {
     setRazorpayClientForTest(null);
     setGoogleVerifierForTest(null);
+    setResendClientForTest(null);
     setEmailTransporterForTest(null);
   });
 
@@ -651,6 +653,243 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
         .send({ attemptId: loginRes.body.attemptId });
       assert.strictEqual(failedResend.status, 502);
       assert.strictEqual(failedResend.body.code, 'EMAIL_DELIVERY_FAILED');
+    });
+  });
+
+  describe('3. Resend Email API (HTTPS 443 Primary Transport)', () => {
+    test('Resend delivers Chrome login OTP cleanly, never logs OTP or API key, and completes OTP verification flow', async () => {
+      await User.create({
+        name: 'Resend Chrome User',
+        email: 'chrome.resend@example.com',
+        password: 'Password123'
+      });
+
+      const prevFrom = process.env.EMAIL_FROM;
+      const prevKey = process.env.RESEND_API_KEY;
+      process.env.RESEND_API_KEY = 're_test_secret_key_should_never_log_999';
+      process.env.EMAIL_FROM = 'UPVANTA Security <security@upvanta.test>';
+
+      const dispatchedEmails = [];
+      setResendClientForTest({
+        emails: {
+          send: async (payload) => {
+            dispatchedEmails.push(payload);
+            return { data: { id: 're_msg_chrome_101' }, error: null };
+          }
+        }
+      });
+
+      const loggedLines = [];
+      const origLog = console.log;
+      console.log = (...args) => loggedLines.push(args.join(' '));
+      let loginRes;
+      try {
+        assert.strictEqual(isEmailProviderConfigured(), true);
+        loginRes = await request(app)
+          .post('/api/auth/login')
+          .set('User-Agent', CHROME_UA)
+          .send({ email: 'chrome.resend@example.com', password: 'Password123' });
+      } finally {
+        console.log = origLog;
+        process.env.EMAIL_FROM = prevFrom;
+        process.env.RESEND_API_KEY = prevKey;
+      }
+
+      assert.strictEqual(loginRes.status, 200);
+      assert.strictEqual(loginRes.body.requiresOTP, true);
+      assert.strictEqual(loginRes.body.emailDelivered, true);
+      assert.strictEqual(loginRes.body.deliveryMode, 'resend');
+      assert.strictEqual(dispatchedEmails.length, 1);
+      assert.strictEqual(dispatchedEmails[0].from, 'UPVANTA Security <security@upvanta.test>');
+      assert.deepStrictEqual(dispatchedEmails[0].to, ['chrome.resend@example.com']);
+      assert.match(dispatchedEmails[0].subject, /Chrome Security Verification/i);
+
+      const otpMatch = dispatchedEmails[0].text.match(/Verification Code:\s*(\d{6})/);
+      assert.ok(otpMatch, 'Resend email must carry 6-digit OTP');
+      const rawOtp = otpMatch[1];
+
+      for (const line of loggedLines) {
+        assert.ok(!line.includes(rawOtp), 'OTP must never be logged');
+        assert.ok(!line.includes('re_test_secret_key_should_never_log_999'), 'API key must never be logged');
+      }
+
+      // Complete Chrome OTP verification and confirm JWT + active session are issued
+      const verifyRes = await request(app)
+        .post('/api/security/chrome-otp/verify')
+        .set('User-Agent', CHROME_UA)
+        .send({ attemptId: loginRes.body.attemptId, otp: rawOtp });
+      assert.strictEqual(verifyRes.status, 200);
+      assert.ok(verifyRes.body.token);
+      assert.strictEqual(verifyRes.body.success, true);
+    });
+
+    test('Resend invalid API key, provider rejection, and network error return explicit errors without false success', async () => {
+      const prevKey = process.env.RESEND_API_KEY;
+      process.env.RESEND_API_KEY = 're_invalid_unit_key_12345';
+
+      try {
+        // 1. Invalid API key rejection (Resend SDK returns { data: null, error })
+        setResendClientForTest({
+          emails: {
+            send: async () => ({
+              data: null,
+              error: {
+                name: 'validation_error',
+                message: 'API key is invalid for re_invalid_unit_key_12345',
+                statusCode: 401
+              }
+            })
+          }
+        });
+
+        const origErr = console.error;
+        const errLogs = [];
+        console.error = (...args) => errLogs.push(args.join(' '));
+        let invalidKeyResult;
+        try {
+          invalidKeyResult = await sendOTP({
+            destination: 'user@example.com',
+            resetMethod: 'EMAIL',
+            otp: '654321'
+          });
+        } finally {
+          console.error = origErr;
+        }
+
+        assert.strictEqual(invalidKeyResult.success, false);
+        assert.strictEqual(invalidKeyResult.delivered, false);
+        assert.strictEqual(invalidKeyResult.attemptedRealDelivery, true);
+        assert.strictEqual(invalidKeyResult.provider, 'resend_failed');
+        assert.ok(!invalidKeyResult.error.includes('re_invalid_unit_key_12345'), 'Returned error must redact API key');
+        for (const l of errLogs) {
+          assert.ok(!l.includes('654321'), 'OTP must never appear in error logs');
+          assert.ok(!l.includes('re_invalid_unit_key_12345'), 'API key must never appear in error logs');
+        }
+
+        // 2. Provider rejection (e.g., unverified sender domain 403) propagates 502 on Chrome login
+        await User.create({
+          name: 'Blocked Mail User',
+          email: 'chrome.reject@example.com',
+          password: 'Password123'
+        });
+
+        setResendClientForTest({
+          emails: {
+            send: async () => ({
+              data: null,
+              error: {
+                name: 'validation_error',
+                message: 'The gmail.com domain is not verified.',
+                statusCode: 403
+              }
+            })
+          }
+        });
+
+        const rejectedChrome = await request(app)
+          .post('/api/auth/login')
+          .set('User-Agent', CHROME_UA)
+          .send({ email: 'chrome.reject@example.com', password: 'Password123' });
+        assert.strictEqual(rejectedChrome.status, 502);
+        assert.strictEqual(rejectedChrome.body.success, false);
+        assert.strictEqual(rejectedChrome.body.code, 'EMAIL_DELIVERY_FAILED');
+        assert.strictEqual(rejectedChrome.body.token, undefined);
+
+        // 3. Network error (thrown exception) fails cleanly without reporting success
+        setResendClientForTest({
+          emails: {
+            send: async () => {
+              throw new Error('connect ECONNRESET api.resend.com:443');
+            }
+          }
+        });
+
+        const netFailResult = await sendOTP({
+          destination: 'user@example.com',
+          resetMethod: 'EMAIL',
+          otp: '112233'
+        });
+        assert.strictEqual(netFailResult.success, false);
+        assert.strictEqual(netFailResult.delivered, false);
+        assert.strictEqual(netFailResult.provider, 'resend_failed');
+        assert.match(netFailResult.error, /ECONNRESET/);
+      } finally {
+        process.env.RESEND_API_KEY = prevKey;
+      }
+    });
+
+    test('Password-reset OTP & temporary password delivery via Resend succeeds and propagates failures with 502', async () => {
+      await User.create({
+        name: 'Reset Resend User',
+        email: 'reset.resend@example.com',
+        password: 'OldPassword123'
+      });
+
+      const PasswordResetOTP = require('../models/PasswordResetOTP');
+      const prevKey = process.env.RESEND_API_KEY;
+      process.env.RESEND_API_KEY = 're_test_reset_flow_key_123';
+
+      try {
+        // First test provider failure: must return 502 EMAIL_DELIVERY_FAILED and NOT consume 24h cooldown
+        setResendClientForTest({
+          emails: {
+            send: async () => ({
+              data: null,
+              error: { name: 'application_error', message: 'Upstream Resend error', statusCode: 500 }
+            })
+          }
+        });
+
+        const failReq = await request(app)
+          .post('/api/auth/forgot-password/request')
+          .send({ identifier: 'reset.resend@example.com', resetMethod: 'EMAIL' });
+        assert.strictEqual(failReq.status, 502);
+        assert.strictEqual(failReq.body.code, 'EMAIL_DELIVERY_FAILED');
+
+        const userAfterFail = await User.findOne({ email: 'reset.resend@example.com' });
+        assert.strictEqual(userAfterFail.lastPasswordResetRequestAt, null, 'Failed delivery must not trigger 24h lockout');
+
+        // Now test successful Resend delivery for request -> verify OTP -> temp password email
+        const resetEmails = [];
+        setResendClientForTest({
+          emails: {
+            send: async (payload) => {
+              resetEmails.push(payload);
+              return { data: { id: `re_reset_${resetEmails.length}` }, error: null };
+            }
+          }
+        });
+
+        const okReq = await request(app)
+          .post('/api/auth/forgot-password/request')
+          .send({ identifier: 'reset.resend@example.com', resetMethod: 'EMAIL' });
+        assert.strictEqual(okReq.status, 200);
+        assert.strictEqual(okReq.body.success, true);
+        assert.strictEqual(resetEmails.length, 1);
+        assert.match(resetEmails[0].subject, /Password Reset OTP/i);
+
+        const otpMatch = resetEmails[0].text.match(/Verification Code:\s*(\d{6})/);
+        assert.ok(otpMatch, 'Forgot-password Resend email must contain 6-digit OTP');
+
+        // Active OTP enforces 60s resend cooldown
+        const activeOtp = await PasswordResetOTP.findOne({ resetMethod: 'EMAIL', isUsed: false });
+        assert.ok(activeOtp);
+        const cooldownRes = await request(app)
+          .post('/api/auth/forgot-password/resend')
+          .send({ identifier: 'reset.resend@example.com', resetMethod: 'EMAIL' });
+        assert.strictEqual(cooldownRes.status, 429);
+
+        // Verify OTP & confirm temporary password is delivered via Resend
+        const verifyReset = await request(app)
+          .post('/api/auth/forgot-password/verify')
+          .send({ identifier: 'reset.resend@example.com', otp: otpMatch[1] });
+        assert.strictEqual(verifyReset.status, 200);
+        assert.strictEqual(verifyReset.body.success, true);
+        assert.strictEqual(resetEmails.length, 2);
+        assert.match(resetEmails[1].subject, /Temporary Recovery Password/i);
+      } finally {
+        process.env.RESEND_API_KEY = prevKey;
+      }
     });
   });
 });

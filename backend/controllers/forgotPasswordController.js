@@ -125,7 +125,7 @@ exports.requestPasswordResetOTP = async (req, res) => {
     const targetDestination = method === 'EMAIL' ? user.email : user.mobile || cleanIdentifier;
 
     // Create OTP record
-    await PasswordResetOTP.create({
+    const otpRecord = await PasswordResetOTP.create({
       userId: user._id,
       otpHash,
       resetMethod: method,
@@ -137,6 +137,22 @@ exports.requestPasswordResetOTP = async (req, res) => {
       isUsed: false,
       isLocked: false
     });
+
+    // Deliver OTP through verified email or mobile channel before locking 24h request window
+    const delivery = await sendOTP({
+      destination: targetDestination,
+      resetMethod: method,
+      otp: rawOTP
+    });
+
+    if (delivery?.attemptedRealDelivery && !delivery.delivered) {
+      await PasswordResetOTP.findByIdAndUpdate(otpRecord._id, { isUsed: true });
+      return res.status(502).json({
+        success: false,
+        code: 'EMAIL_DELIVERY_FAILED',
+        message: 'Failed to deliver verification OTP through the email provider. Please try again later.'
+      });
+    }
 
     // REQUIREMENT 14: Maintain password reset history
     await PasswordResetHistory.create({
@@ -154,13 +170,6 @@ exports.requestPasswordResetOTP = async (req, res) => {
 
     // Update user timestamp for 24-hour tracking
     await User.findByIdAndUpdate(user._id, { lastPasswordResetRequestAt: new Date() });
-
-    // Deliver OTP through verified email or mobile channel
-    await sendOTP({
-      destination: targetDestination,
-      resetMethod: method,
-      otp: rawOTP
-    });
 
     return res.status(200).json({
       success: true,
@@ -334,17 +343,26 @@ exports.verifyOTPAndResetPassword = async (req, res) => {
     const salt = await bcrypt.genSalt(10);
     const hashedTempPassword = await bcrypt.hash(tempPassword, salt);
 
+    // REQUIREMENT 12: Deliver temporary password ONLY through the verified email or mobile channel
+    const delivery = await sendTemporaryPassword({
+      destination: otpRecord.targetDestination,
+      resetMethod: otpRecord.resetMethod,
+      tempPassword
+    });
+
+    if (delivery?.attemptedRealDelivery && !delivery.delivered) {
+      await PasswordResetOTP.findByIdAndUpdate(otpRecord._id, { isUsed: false });
+      return res.status(502).json({
+        success: false,
+        code: 'EMAIL_DELIVERY_FAILED',
+        message: 'Failed to deliver temporary password through the email provider. Your existing password remains unchanged.'
+      });
+    }
+
     // REQUIREMENT 13: Force password change after next successful login
     await User.findByIdAndUpdate(user._id, {
       password: hashedTempPassword,
       mustChangePassword: true
-    });
-
-    // REQUIREMENT 12: Deliver temporary password ONLY through the verified email or mobile channel
-    await sendTemporaryPassword({
-      destination: otpRecord.targetDestination,
-      resetMethod: otpRecord.resetMethod,
-      tempPassword
     });
 
     // REQUIREMENT 14: Log verified status in password reset history
@@ -484,7 +502,7 @@ exports.resendPasswordResetOTP = async (req, res) => {
     const now = Date.now();
     const targetDestination = method === 'EMAIL' ? user.email : user.mobile || cleanIdentifier;
 
-    await PasswordResetOTP.create({
+    const resendOtpRecord = await PasswordResetOTP.create({
       userId: user._id,
       otpHash,
       resetMethod: method,
@@ -496,6 +514,17 @@ exports.resendPasswordResetOTP = async (req, res) => {
       isUsed: false,
       isLocked: false
     });
+
+    const delivery = await sendOTP({ destination: targetDestination, resetMethod: method, otp: rawOTP });
+
+    if (delivery?.attemptedRealDelivery && !delivery.delivered) {
+      await PasswordResetOTP.findByIdAndUpdate(resendOtpRecord._id, { isUsed: true });
+      return res.status(502).json({
+        success: false,
+        code: 'EMAIL_DELIVERY_FAILED',
+        message: 'Failed to resend verification OTP through the email provider. Please try again later.'
+      });
+    }
 
     await PasswordResetHistory.create({
       userId: user._id,
@@ -509,8 +538,6 @@ exports.resendPasswordResetOTP = async (req, res) => {
       completionStatus: 'PENDING',
       details: 'Password reset OTP resent after cooldown.'
     });
-
-    await sendOTP({ destination: targetDestination, resetMethod: method, otp: rawOTP });
 
     return res.status(200).json({
       success: true,
