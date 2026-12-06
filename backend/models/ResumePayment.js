@@ -56,12 +56,20 @@ const resumePaymentSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['PENDING', 'SUCCESS', 'FAILED', 'CANCELLED'],
+      enum: ['PENDING', 'SUCCESS', 'FAILED', 'CANCELLED', 'REFUNDED'],
       default: 'PENDING',
       index: true
     },
     failureReason: {
       type: String,
+      default: null
+    },
+    refundId: {
+      type: String,
+      default: null
+    },
+    refundedAt: {
+      type: Date,
       default: null
     },
     invoiceNumber: {

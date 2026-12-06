@@ -25,6 +25,7 @@ class MockDatabase {
     this.loginOtps = [];
     this.trustedDevices = [];
     this.userSessions = [];
+    this.webhookEvents = [];
     this.idCounter = 1;
     this._suppressDiskSync = false;
     this._isWriting = false;
@@ -58,6 +59,7 @@ class MockDatabase {
     this.loginOtps = [];
     this.trustedDevices = [];
     this.userSessions = [];
+    this.webhookEvents = [];
     this.idCounter = 1;
   }
 
@@ -102,6 +104,7 @@ class MockDatabase {
         loginOtps: this.loginOtps,
         trustedDevices: this.trustedDevices,
         userSessions: this.userSessions,
+        webhookEvents: this.webhookEvents,
         idCounter: this.idCounter
       };
 
@@ -194,6 +197,7 @@ class MockDatabase {
         if (Array.isArray(parsed.loginOtps)) this.loginOtps = parsed.loginOtps;
         if (Array.isArray(parsed.trustedDevices)) this.trustedDevices = parsed.trustedDevices;
         if (Array.isArray(parsed.userSessions)) this.userSessions = parsed.userSessions;
+        if (Array.isArray(parsed.webhookEvents)) this.webhookEvents = parsed.webhookEvents;
         if (typeof parsed.idCounter === 'number') this.idCounter = parsed.idCounter;
         this.rehydrateDatesAndMethods();
         return true;
@@ -583,6 +587,9 @@ function setupMockMongoose() {
       email: (doc.email || '').toLowerCase(),
       mobile: doc.mobile,
       password: hashedPassword,
+      googleId: doc.googleId || undefined,
+      authProvider: doc.authProvider || (doc.googleId ? 'google' : 'local'),
+      emailVerified: Boolean(doc.emailVerified),
       avatar: doc.avatar || 'default.png',
       channelName: doc.channelName,
       preferredLanguage: doc.preferredLanguage || 'en',
@@ -618,6 +625,8 @@ function setupMockMongoose() {
       let found = null;
       if (query._id) {
         found = db.users.find((u) => u._id.toString() === query._id.toString());
+      } else if (query.googleId) {
+        found = db.users.find((u) => u.googleId && u.googleId === query.googleId);
       } else if (query.email) {
         found = db.users.find((u) => u.email === query.email.toLowerCase());
       } else if (query.mobile) {
@@ -629,6 +638,7 @@ function setupMockMongoose() {
         found = db.users.find((u) => {
           return query.$or.some((cond) => {
             if (cond._id && u._id.toString() === cond._id.toString()) return true;
+            if (cond.googleId && u.googleId && u.googleId === cond.googleId) return true;
             if (cond.email && u.email === cond.email.toLowerCase()) return true;
             if (cond.mobile && u.mobile === cond.mobile) return true;
             if (cond.channelName && (u.channelName || '').toLowerCase() === cond.channelName.toLowerCase()) return true;
@@ -675,6 +685,10 @@ function setupMockMongoose() {
       if (update.bio !== undefined) user.bio = update.bio;
       if (update.preferredLanguage !== undefined) user.preferredLanguage = update.preferredLanguage;
       if (update.tokensValidAfter !== undefined) user.tokensValidAfter = update.tokensValidAfter;
+      if (update.googleId !== undefined) user.googleId = update.googleId;
+      if (update.authProvider !== undefined) user.authProvider = update.authProvider;
+      if (update.emailVerified !== undefined) user.emailVerified = update.emailVerified;
+      if (update.avatar !== undefined) user.avatar = update.avatar;
       user.updatedAt = new Date();
       db.saveToDisk();
     }
@@ -1842,6 +1856,8 @@ function setupMockMongoose() {
       if (update.signature) record.signature = update.signature;
       if (update.paymentTime) record.paymentTime = new Date(update.paymentTime);
       if (update.failureReason !== undefined) record.failureReason = update.failureReason;
+      if (update.refundId !== undefined) record.refundId = update.refundId;
+      if (update.refundedAt !== undefined) record.refundedAt = update.refundedAt ? new Date(update.refundedAt) : null;
       if (update.invoiceId) record.invoiceId = update.invoiceId;
       if (update.invoiceGenerated !== undefined) record.invoiceGenerated = update.invoiceGenerated;
       if (update.invoiceDetails) record.invoiceDetails = update.invoiceDetails;
@@ -2857,6 +2873,50 @@ function setupMockMongoose() {
       if (filter.userId && s.userId.toString() === filter.userId.toString()) return false;
       return true;
     });
+    db.saveToDisk();
+    return { acknowledged: true };
+  };
+
+  // Override WebhookEvent methods (Payments Webhook Idempotency Ledger)
+  const WebhookEvent = require('../models/WebhookEvent');
+  WebhookEvent.create = async function (doc) {
+    const existing = db.webhookEvents.find((w) => w.eventId === doc.eventId);
+    if (existing) {
+      const err = new Error('Duplicate webhook eventId');
+      err.code = 11000;
+      throw err;
+    }
+    const record = {
+      _id: doc._id || db.generateId(),
+      provider: doc.provider || 'razorpay',
+      eventId: doc.eventId,
+      eventType: doc.eventType,
+      orderId: doc.orderId || null,
+      paymentId: doc.paymentId || null,
+      status: doc.status || 'PROCESSED',
+      payloadSummary: doc.payloadSummary || {},
+      processedAt: doc.processedAt ? new Date(doc.processedAt) : new Date(),
+      createdAt: new Date(),
+      updatedAt: new Date()
+    };
+    db.webhookEvents.push(record);
+    db.saveToDisk();
+    return record;
+  };
+
+  WebhookEvent.findOne = function (query = {}) {
+    const exec = async () => {
+      return db.webhookEvents.find((item) => {
+        if (query.eventId && item.eventId !== query.eventId) return false;
+        if (query.provider && item.provider !== query.provider) return false;
+        return true;
+      }) || null;
+    };
+    return { exec, then: (resolve, reject) => exec().then(resolve, reject) };
+  };
+
+  WebhookEvent.deleteMany = async function () {
+    db.webhookEvents = [];
     db.saveToDisk();
     return { acknowledged: true };
   };

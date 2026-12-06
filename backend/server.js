@@ -59,6 +59,10 @@ app.use(
     credentials: true
   })
 );
+// Razorpay webhook requires unparsed raw body for HMAC-SHA256 verification (must precede express.json)
+const { handleRazorpayWebhook } = require('./controllers/webhookController');
+app.post('/api/payments/razorpay/webhook', express.raw({ type: 'application/json' }), handleRazorpayWebhook);
+
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 

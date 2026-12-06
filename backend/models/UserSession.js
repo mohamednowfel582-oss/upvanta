@@ -54,7 +54,7 @@ const userSessionSchema = new mongoose.Schema(
     },
     loginMethod: {
       type: String,
-      enum: ['STANDARD', 'CHROME_OTP', 'REGISTRATION'],
+      enum: ['STANDARD', 'CHROME_OTP', 'REGISTRATION', 'GOOGLE', 'GOOGLE_CHROME_OTP'],
       default: 'STANDARD'
     },
     isActive: {

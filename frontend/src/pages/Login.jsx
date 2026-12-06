@@ -6,6 +6,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { authAPI } from '../services/api';
 import { Alert } from '../components/Alert';
 import { ChromeOTPModal } from '../components/ChromeOTPModal';
+import { GoogleAuthButton } from '../components/GoogleAuthButton';
 import { UpvantaLogo } from '../components/UpvantaLogo';
 
 export const Login = () => {
@@ -28,6 +29,14 @@ export const Login = () => {
       clearSessionNotice();
     }
   }, [sessionNotice, clearSessionNotice]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const oauthErr = params.get('oauthError');
+    if (oauthErr) {
+      setError(oauthErr);
+    }
+  }, []);
 
   const finishAuthenticatedRedirect = (result) => {
     if (result?.mustChangePassword) {
@@ -223,6 +232,8 @@ export const Login = () => {
             )}
           </button>
         </form>
+
+        <GoogleAuthButton mode="login" disabled={loading} onError={setError} />
 
         <div style={{ marginTop: 24, textAlign: 'center', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
           {t('auth.noAccount')}{' '}

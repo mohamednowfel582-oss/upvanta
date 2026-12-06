@@ -175,6 +175,25 @@ exports.login = async (req, res) => {
     }
 
     const deviceFingerprint = computeDeviceFingerprint(user._id, clientInfo);
+
+    if (!user.password && user.authProvider === 'google') {
+      await recordLoginActivity({
+        userId: user._id,
+        attemptId,
+        identifierMasked: maskIdentifier(user.email),
+        clientInfo,
+        deviceFingerprint,
+        loginStatus: 'FAILED',
+        verificationStatus: 'INVALID_CREDENTIALS',
+        failureReason: 'Password login attempted on Google-only account'
+      });
+      return res.status(401).json({
+        success: false,
+        code: 'GOOGLE_ACCOUNT_PASSWORD_NOT_SET',
+        message: 'This account uses Google Sign-In. Please click Continue with Google or reset your password.'
+      });
+    }
+
     const isMatch = await user.comparePassword(password);
     if (!isMatch) {
       await recordLoginActivity({

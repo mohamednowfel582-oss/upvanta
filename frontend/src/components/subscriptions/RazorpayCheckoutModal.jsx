@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, CreditCard, ShieldCheck, AlertTriangle, CheckCircle, RefreshCw, AlertCircle } from 'lucide-react';
+import { X, CreditCard, ShieldCheck, AlertTriangle, CheckCircle, RefreshCw, AlertCircle, ExternalLink } from 'lucide-react';
 import { subscriptionAPI } from '../../services/api';
+import { ensureRazorpayLoaded, resolveRazorpayPublicKey } from '../../utils/razorpayCheckout';
 
 export const RazorpayCheckoutModal = ({ order, user, onSuccess, onClose }) => {
   const [loading, setLoading] = useState(false);
@@ -10,20 +11,27 @@ export const RazorpayCheckoutModal = ({ order, user, onSuccess, onClose }) => {
 
   if (!order) return null;
 
-  // 1. Simulate standard / verified Razorpay test payment
-  const handleCompletePayment = async () => {
+  const hasTestModePayload = Boolean(order.testPayment?.paymentId && order.testPayment?.signature);
+  const isSdkOrder = order.gatewayMode === 'razorpay_sdk' || !hasTestModePayload;
+  const publicKeyId = resolveRazorpayPublicKey(order.keyId);
+
+  // 1. Offline mock/test mode verification (only available when backend explicitly issues testPayment)
+  const handleCompleteTestModePayment = async () => {
+    if (!hasTestModePayload) {
+      setError('Simulated test checkout is disabled for live Razorpay orders.');
+      return;
+    }
+
     try {
       setLoading(true);
       setError(null);
       setInfoMessage('Verifying cryptographic signature on backend...');
 
-      const paymentData = {
+      const res = await subscriptionAPI.verifyPayment({
         orderId: order.id || order.orderId,
-        paymentId: order.testPayment?.paymentId || `pay_test_${Date.now()}`,
-        signature: order.testPayment?.signature || 'simulated_valid_test_signature'
-      };
-
-      const res = await subscriptionAPI.verifyPayment(paymentData);
+        paymentId: order.testPayment.paymentId,
+        signature: order.testPayment.signature
+      });
 
       if (res && res.success) {
         onSuccess(res);
@@ -39,12 +47,12 @@ export const RazorpayCheckoutModal = ({ order, user, onSuccess, onClose }) => {
     }
   };
 
-  // 2. Tampering test: sends an invalid signature to prove server-side rejection
+  // 2. Tampering test (local mock test mode only)
   const handleTestTampering = async () => {
     try {
       setLoading(true);
       setError(null);
-      setInfoMessage('Submitting tampered signature to test backend security...');
+      setInfoMessage('Submitting tampered signature to verify server security...');
 
       await subscriptionAPI.verifyPayment({
         orderId: order.id || order.orderId,
@@ -52,7 +60,6 @@ export const RazorpayCheckoutModal = ({ order, user, onSuccess, onClose }) => {
         signature: 'invalid_tampered_signature_payload_1234567890'
       });
 
-      // If it didn't throw, something is wrong
       setError('Unexpected: Server accepted an invalid signature!');
     } catch (err) {
       setTamperTested(true);
@@ -63,7 +70,7 @@ export const RazorpayCheckoutModal = ({ order, user, onSuccess, onClose }) => {
     }
   };
 
-  // 3. User cancels the checkout
+  // 3. Cancel checkout & record cancellation on server
   const handleCancelPayment = async () => {
     try {
       setLoading(true);
@@ -80,29 +87,58 @@ export const RazorpayCheckoutModal = ({ order, user, onSuccess, onClose }) => {
     }
   };
 
-  // Try standard Razorpay checkout if window.Razorpay script exists
-  const handleOpenStandardRazorpay = () => {
-    if (typeof window.Razorpay === 'function') {
+  // 4. Open official Razorpay Checkout (UPI, Cards, NetBanking, Wallets)
+  const handleOpenStandardRazorpay = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      setInfoMessage('Loading Razorpay secure checkout...');
+
+      const loaded = await ensureRazorpayLoaded();
+      if (!loaded || typeof window.Razorpay !== 'function') {
+        if (hasTestModePayload) {
+          setInfoMessage(null);
+          setError('Razorpay checkout script could not load offline. You can complete local Test Mode verification below.');
+        } else {
+          setError('Unable to load Razorpay Checkout script. Please check your internet connection and retry.');
+        }
+        setLoading(false);
+        return;
+      }
+
+      if (!publicKeyId) {
+        setError('Razorpay public key ID is not configured.');
+        setLoading(false);
+        return;
+      }
+
+      setInfoMessage(null);
       const options = {
-        key: order.keyId,
+        key: publicKeyId,
         amount: order.amountInPaise,
         currency: order.currency || 'INR',
-        name: 'UPVANTA Subscriptions',
-        description: `${order.plan?.name} Tier Upgrade`,
-        order_id: order.id,
+        name: 'UPVANTA',
+        description: `${order.plan?.name} Subscription Plan`,
+        order_id: order.id || order.orderId,
         handler: async (response) => {
           try {
             setLoading(true);
+            setInfoMessage('Verifying payment signature with server...');
             const res = await subscriptionAPI.verifyPayment({
               orderId: response.razorpay_order_id,
               paymentId: response.razorpay_payment_id,
               signature: response.razorpay_signature
             });
-            onSuccess(res);
+            if (res && res.success) {
+              onSuccess(res);
+            } else {
+              setError(res?.message || 'Payment verification failed on server.');
+            }
           } catch (err) {
-            setError(err.message || 'Signature verification failed.');
+            setError(err.message || 'Server signature verification failed.');
           } finally {
             setLoading(false);
+            setInfoMessage(null);
           }
         },
         modal: {
@@ -111,8 +147,12 @@ export const RazorpayCheckoutModal = ({ order, user, onSuccess, onClose }) => {
           }
         },
         prefill: {
-          name: user?.name,
-          email: user?.email
+          name: user?.name || '',
+          email: user?.email || '',
+          contact: user?.mobile || ''
+        },
+        notes: {
+          planId: order.plan?.id
         },
         theme: {
           color: '#1769E0'
@@ -120,24 +160,38 @@ export const RazorpayCheckoutModal = ({ order, user, onSuccess, onClose }) => {
       };
 
       const rzp = new window.Razorpay(options);
+      rzp.on('payment.failed', async (failResp) => {
+        const reason = failResp?.error?.description || failResp?.error?.reason || 'Razorpay payment failed.';
+        try {
+          await subscriptionAPI.recordPaymentFailure({
+            orderId: order.id || order.orderId,
+            status: 'FAILED',
+            failureReason: reason
+          });
+        } catch (_) {}
+        setError(reason);
+        setLoading(false);
+      });
+      setLoading(false);
       rzp.open();
-    } else {
-      setError('External Razorpay checkout script not available in sandbox. Use the instant test-mode payment below.');
+    } catch (err) {
+      setError(err.message || 'Failed to launch Razorpay Checkout.');
+      setLoading(false);
+      setInfoMessage(null);
     }
   };
 
   return (
     <div className="modal-backdrop" onClick={handleCancelPayment} role="dialog" aria-modal="true">
       <div className="checkout-modal-card" onClick={(e) => e.stopPropagation()}>
-        {/* Header */}
         <div className="checkout-modal-header">
           <div className="checkout-header-title">
             <div className="checkout-icon-wrap">
               <CreditCard size={20} color="#fff" />
             </div>
             <div>
-              <h3>Razorpay Test Mode Checkout</h3>
-              <p className="checkout-subtitle">Secure Server-Side Payment Verification</p>
+              <h3>{isSdkOrder ? 'Razorpay Secure Checkout' : 'Razorpay Test Mode Checkout'}</h3>
+              <p className="checkout-subtitle">UPI, Cards, Net Banking &amp; Wallets Supported</p>
             </div>
           </div>
           <button
@@ -150,7 +204,6 @@ export const RazorpayCheckoutModal = ({ order, user, onSuccess, onClose }) => {
           </button>
         </div>
 
-        {/* Order Details Card */}
         <div className="checkout-order-summary">
           <div className="checkout-summary-row">
             <span className="summary-label">Upgrading To:</span>
@@ -170,15 +223,15 @@ export const RazorpayCheckoutModal = ({ order, user, onSuccess, onClose }) => {
           </div>
         </div>
 
-        {/* Test Mode Notification */}
         <div className="checkout-test-notice">
-          <ShieldCheck size={16} color="#4ade80" />
+          <ShieldCheck size={16} color="#16A36A" />
           <span>
-            <strong>Razorpay Test Mode Active:</strong> No real money will be charged. Payment signature is cryptographically verified on the backend before subscription activation.
+            {isSdkOrder
+              ? 'Server-signed Razorpay order active. Subscription activates only after backend signature & payment status verification.'
+              : 'Local Test Mode Active: No real money will be charged. Signatures and amounts are verified cryptographically on the server.'}
           </span>
         </div>
 
-        {/* Alert Messages */}
         {error && (
           <div className={`checkout-alert ${tamperTested ? 'alert-info' : 'alert-error'}`}>
             <AlertCircle size={16} />
@@ -193,51 +246,49 @@ export const RazorpayCheckoutModal = ({ order, user, onSuccess, onClose }) => {
           </div>
         )}
 
-        {/* Action Controls */}
         <div className="checkout-actions">
-          {/* Main Action: Complete Valid Payment */}
           <button
-            onClick={handleCompletePayment}
+            onClick={handleOpenStandardRazorpay}
             disabled={loading}
             className="btn-primary btn-checkout"
           >
             {loading ? (
               <>
                 <RefreshCw size={16} className="spinning" />
-                <span>Verifying Signature...</span>
+                <span>Processing...</span>
               </>
             ) : (
               <>
-                <CheckCircle size={16} />
-                <span>Pay ₹{order.amount} (Test Mode)</span>
+                <ExternalLink size={16} />
+                <span>Pay ₹{order.amount} with Razorpay</span>
               </>
             )}
           </button>
 
-          {/* Test Security / Tamper Simulation */}
-          <div className="checkout-test-row">
-            <button
-              onClick={handleTestTampering}
-              disabled={loading}
-              className="btn-outline btn-tamper"
-              title="Verify server rejects fake or tampered signatures"
-            >
-              <AlertTriangle size={14} color="#f59e0b" />
-              <span>Test Signature Tampering Guard</span>
-            </button>
-
-            {typeof window.Razorpay === 'function' && (
+          {hasTestModePayload && (
+            <div className="checkout-test-row">
               <button
-                onClick={handleOpenStandardRazorpay}
+                type="button"
+                onClick={handleCompleteTestModePayment}
                 disabled={loading}
                 className="btn-outline btn-sm"
               >
-                Open Official Checkout Modal
+                <CheckCircle size={14} color="#16A36A" />
+                <span>Complete Offline Test Mode</span>
               </button>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={handleTestTampering}
+                disabled={loading}
+                className="btn-outline btn-tamper"
+                title="Verify server rejects fake or tampered signatures"
+              >
+                <AlertTriangle size={14} color="#f59e0b" />
+                <span>Test Signature Guard</span>
+              </button>
+            </div>
+          )}
 
-          {/* Cancel */}
           <button
             onClick={handleCancelPayment}
             disabled={loading}

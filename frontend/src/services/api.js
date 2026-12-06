@@ -101,6 +101,17 @@ export const authAPI = {
 
   getMe: () => request('/auth/me'),
   getProfile: () => request('/auth/me'),
+  getGoogleStatus: () => request('/auth/google/status'),
+  exchangeGoogleCode: (code) =>
+    request('/auth/google/exchange', {
+      method: 'POST',
+      body: JSON.stringify({ code })
+    }),
+  loginWithGoogleToken: (idToken) =>
+    request('/auth/google/token', {
+      method: 'POST',
+      body: JSON.stringify({ idToken })
+    }),
   logout: () =>
     request('/auth/logout', {
       method: 'POST',

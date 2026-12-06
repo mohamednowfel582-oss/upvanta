@@ -47,7 +47,7 @@ const paymentSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['PENDING', 'SUCCESS', 'FAILED', 'CANCELLED'],
+      enum: ['PENDING', 'SUCCESS', 'FAILED', 'CANCELLED', 'REFUNDED'],
       default: 'PENDING',
       index: true
     },
@@ -57,6 +57,14 @@ const paymentSchema = new mongoose.Schema(
     },
     failureReason: {
       type: String
+    },
+    refundId: {
+      type: String,
+      default: null
+    },
+    refundedAt: {
+      type: Date,
+      default: null
     },
     invoiceId: {
       type: String,

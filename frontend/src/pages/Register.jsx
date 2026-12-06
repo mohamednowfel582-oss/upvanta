@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Mail, Smartphone, Lock, User, Eye, EyeOff, ArrowRight, Loader2 } from 'lucide-react';
 import { Link, useNavigate } from '../Router';
 import { useLanguage } from '../context/LanguageContext';
 import { authAPI } from '../services/api';
 import { Alert } from '../components/Alert';
+import { GoogleAuthButton } from '../components/GoogleAuthButton';
 import { UpvantaLogo } from '../components/UpvantaLogo';
 
 export const Register = () => {
@@ -19,6 +20,14 @@ export const Register = () => {
   const [success, setSuccess] = useState('');
 
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const oauthErr = params.get('oauthError');
+    if (oauthErr) {
+      setError(oauthErr);
+    }
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -167,6 +176,8 @@ export const Register = () => {
             )}
           </button>
         </form>
+
+        <GoogleAuthButton mode="register" disabled={loading} onError={setError} />
 
         <div style={{ marginTop: 24, textAlign: 'center', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
           {t('auth.alreadyHaveAccount')}{' '}

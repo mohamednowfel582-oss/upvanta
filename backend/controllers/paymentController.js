@@ -6,7 +6,15 @@
 const Payment = require('../models/Payment');
 const Subscription = require('../models/Subscription');
 const { getPlanById, isPaidPlan } = require('../config/subscriptionPlans');
-const { createOrder, verifyPaymentSignature, generateTestSignature, getPublicKeyId, isTestMode } = require('../services/razorpayService');
+const {
+  createOrder,
+  fetchPayment,
+  verifyPaymentSignature,
+  generateTestSignature,
+  getPublicKeyId,
+  isLiveGatewayConfigured,
+  shouldEmitSimulatedTestPayment
+} = require('../services/razorpayService');
 const { generateAndSendInvoice, buildInvoicePDFBuffer } = require('../services/invoiceService');
 const { getOrCreateActiveSubscription } = require('../middleware/quotaMiddleware');
 const { getISTCurrentMonthString } = require('../utils/timeWindow');
@@ -41,7 +49,31 @@ exports.createPaymentOrder = async (req, res) => {
       });
     }
 
-    // Create Razorpay order (Test Mode)
+    // Security: Reject client-tampered amount/currency if supplied (authoritative price is always server-side)
+    const { amount: reqAmount, amountInPaise: reqPaise, currency: reqCurrency } = req.body || {};
+    if (reqAmount !== undefined && Number(reqAmount) !== plan.price) {
+      return res.status(400).json({
+        success: false,
+        code: 'AMOUNT_MISMATCH',
+        message: `Submitted amount (${reqAmount}) does not match authoritative plan price (${plan.price} INR).`
+      });
+    }
+    if (reqPaise !== undefined && Number(reqPaise) !== plan.priceInPaise) {
+      return res.status(400).json({
+        success: false,
+        code: 'AMOUNT_MISMATCH',
+        message: 'Submitted amountInPaise does not match authoritative plan price.'
+      });
+    }
+    if (reqCurrency !== undefined && String(reqCurrency).toUpperCase() !== 'INR') {
+      return res.status(400).json({
+        success: false,
+        code: 'CURRENCY_MISMATCH',
+        message: 'Only INR currency is supported for subscription plans.'
+      });
+    }
+
+    // Create Razorpay order (Official SDK when configured, local test order otherwise)
     const receiptId = `rcpt_${req.user._id.toString().slice(-6)}_${Date.now()}`;
     const orderResult = await createOrder({
       amountInPaise: plan.priceInPaise,
@@ -63,7 +95,7 @@ exports.createPaymentOrder = async (req, res) => {
       currency: 'INR',
       orderId: orderResult.order.id,
       status: 'PENDING',
-      method: 'razorpay_test',
+      method: orderResult.gatewayMode === 'razorpay_sdk' ? 'razorpay' : 'razorpay_test',
       invoiceGenerated: false
     });
 
@@ -73,7 +105,8 @@ exports.createPaymentOrder = async (req, res) => {
       amount: plan.price,
       amountInPaise: plan.priceInPaise,
       currency: 'INR',
-      keyId: getPublicKeyId(),
+      keyId: orderResult.keyId || getPublicKeyId(),
+      gatewayMode: orderResult.gatewayMode,
       plan: {
         id: plan.id,
         name: plan.name,
@@ -82,7 +115,7 @@ exports.createPaymentOrder = async (req, res) => {
       }
     };
 
-    if (isTestMode()) {
+    if (shouldEmitSimulatedTestPayment()) {
       const testPaymentId = `pay_test_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
       orderPayload.testPayment = {
         paymentId: testPaymentId,
@@ -194,6 +227,39 @@ exports.verifyPayment = async (req, res) => {
         code: 'INVALID_PAYMENT_SIGNATURE',
         message: 'Payment verification failed: cryptographic signature mismatch.'
       });
+    }
+
+    // When Razorpay SDK client is active, confirm authoritative order, amount, currency & status with Razorpay API
+    if (isLiveGatewayConfigured()) {
+      const rzpPayment = await fetchPayment(paymentId);
+      if (!rzpPayment) {
+        return res.status(502).json({
+          success: false,
+          code: 'RAZORPAY_VERIFICATION_UNAVAILABLE',
+          message: 'Could not verify payment status with Razorpay gateway.'
+        });
+      }
+      if (
+        rzpPayment.order_id !== payment.orderId ||
+        Number(rzpPayment.amount) !== Number(payment.amountInPaise) ||
+        String(rzpPayment.currency || '').toUpperCase() !== String(payment.currency || 'INR').toUpperCase()
+      ) {
+        return res.status(400).json({
+          success: false,
+          code: 'PAYMENT_AMOUNT_OR_ORDER_MISMATCH',
+          message: 'Payment amount, currency, or order ID did not match expected server values.'
+        });
+      }
+      if (!['captured', 'authorized'].includes(String(rzpPayment.status).toLowerCase())) {
+        return res.status(400).json({
+          success: false,
+          code: 'PAYMENT_NOT_CAPTURED',
+          message: `Payment status '${rzpPayment.status}' cannot activate a subscription.`
+        });
+      }
+      if (rzpPayment.method) {
+        payment.method = `razorpay_${rzpPayment.method}`;
+      }
     }
 
     // Valid payment: Update Payment status to SUCCESS

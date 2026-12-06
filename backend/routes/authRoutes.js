@@ -13,6 +13,14 @@ const {
   verifyChromeLoginOTP
 } = require('../controllers/securityController');
 
+const {
+  getGoogleAuthStatus,
+  initiateGoogleAuth,
+  handleGoogleCallback,
+  exchangeGoogleCallbackCode,
+  loginWithGoogleToken
+} = require('../controllers/googleAuthController');
+
 const { protect } = require('../middleware/authMiddleware');
 const { forgotPasswordLimiter, verifyOTPLimiter, loginLimiter, registerLimiter } = require('../middleware/rateLimiter');
 
@@ -22,6 +30,13 @@ router.post('/login', loginLimiter, login);
 router.post('/logout', protect, logout);
 router.get('/me', protect, getMe);
 router.post('/change-password', protect, changePassword);
+
+// Continue with Google (OAuth 2.0 & ID Token Verification)
+router.get('/google/status', getGoogleAuthStatus);
+router.get('/google', initiateGoogleAuth);
+router.get('/google/callback', handleGoogleCallback);
+router.post('/google/exchange', loginLimiter, exchangeGoogleCallbackCode);
+router.post('/google/token', loginLimiter, loginWithGoogleToken);
 
 // Module 6: Chrome Login Email OTP Endpoints
 router.post('/chrome-otp/request', verifyOTPLimiter, requestChromeLoginOTP);

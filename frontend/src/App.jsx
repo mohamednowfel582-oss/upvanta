@@ -11,6 +11,7 @@ const lazyPage = (importer, exportName) =>
 const Home = lazyPage(() => import('./pages/Home'), 'Home');
 const Login = lazyPage(() => import('./pages/Login'), 'Login');
 const Register = lazyPage(() => import('./pages/Register'), 'Register');
+const GoogleAuthCallback = lazyPage(() => import('./pages/GoogleAuthCallback'), 'GoogleAuthCallback');
 const ForgotPassword = lazyPage(() => import('./pages/ForgotPassword'), 'ForgotPassword');
 const ChangePassword = lazyPage(() => import('./pages/ChangePassword'), 'ChangePassword');
 const AccountSecurity = lazyPage(() => import('./pages/AccountSecurity'), 'AccountSecurity');
@@ -100,6 +101,7 @@ export function App() {
                     <Route path="/resumes/:id" element={<ResumeBuilder />} />
                     <Route path="/login" element={<Login />} />
                     <Route path="/register" element={<Register />} />
+                    <Route path="/auth/google/callback" element={<GoogleAuthCallback />} />
                     <Route path="/forgot-password" element={<ForgotPassword />} />
                     <Route path="/change-password" element={<ChangePassword />} />
                     <Route path="/internships" element={<Internships />} />

@@ -12,10 +12,12 @@ const { generateSecureOTP, hashOTP } = require('../utils/cryptoUtils');
 const { sendResumeOTP } = require('../services/deliveryService');
 const {
   createOrder,
+  fetchPayment,
   verifyPaymentSignature,
   generateTestSignature,
   getPublicKeyId,
-  isTestMode
+  isLiveGatewayConfigured,
+  shouldEmitSimulatedTestPayment
 } = require('../services/razorpayService');
 const { generateATSResumePDF } = require('../services/resumePdfService');
 
@@ -329,7 +331,28 @@ exports.createResumePaymentOrder = async (req, res) => {
       });
     }
 
-    const { verificationToken, version } = req.body || {};
+    const { verificationToken, version, amount: reqAmount, amountInPaise: reqPaise, currency: reqCurrency } = req.body || {};
+    if (reqAmount !== undefined && Number(reqAmount) !== RESUME_DOWNLOAD_PRICE_INR) {
+      return res.status(400).json({
+        success: false,
+        code: 'AMOUNT_MISMATCH',
+        message: `Resume payment amount must be ₹${RESUME_DOWNLOAD_PRICE_INR}.`
+      });
+    }
+    if (reqPaise !== undefined && Number(reqPaise) !== RESUME_DOWNLOAD_PRICE_PAISE) {
+      return res.status(400).json({
+        success: false,
+        code: 'AMOUNT_MISMATCH',
+        message: 'Submitted amountInPaise does not match ₹50 resume fee.'
+      });
+    }
+    if (reqCurrency !== undefined && String(reqCurrency).toUpperCase() !== 'INR') {
+      return res.status(400).json({
+        success: false,
+        code: 'CURRENCY_MISMATCH',
+        message: 'Only INR currency is supported for resume payments.'
+      });
+    }
     const targetVersion = version !== undefined && version !== null ? parseInt(version, 10) : (resume.version || 1);
 
     if (isNaN(targetVersion) || targetVersion < 1) {
@@ -470,11 +493,12 @@ exports.createResumePaymentOrder = async (req, res) => {
       currency: 'INR',
       orderId: orderResult.order.id,
       status: 'PENDING',
+      method: orderResult.gatewayMode === 'razorpay_sdk' ? 'razorpay' : 'razorpay_test',
       otpVerificationToken: verificationToken,
       downloadHistory: []
     });
 
-    const testModeActive = isTestMode();
+    const testModeActive = shouldEmitSimulatedTestPayment();
     let testPaymentPayload = null;
     if (testModeActive) {
       const testPaymentId = `pay_res_test_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -494,7 +518,8 @@ exports.createResumePaymentOrder = async (req, res) => {
         amount: RESUME_DOWNLOAD_PRICE_INR,
         amountInPaise: RESUME_DOWNLOAD_PRICE_PAISE,
         currency: 'INR',
-        keyId: getPublicKeyId(),
+        keyId: orderResult.keyId || getPublicKeyId(),
+        gatewayMode: orderResult.gatewayMode,
         resumeId: resume._id,
         version: targetVersion,
         ...(testPaymentPayload ? { testPayment: testPaymentPayload } : {})
@@ -589,12 +614,24 @@ exports.verifyResumePayment = async (req, res) => {
     }
 
     // Cancelled orders cannot be verified after cancellation
-    if (payment.status === 'CANCELLED') {
+    if (payment.status === 'CANCELLED' || payment.status === 'FAILED') {
       return res.status(400).json({
         success: false,
         code: 'ORDER_CANCELLED',
-        message: 'This payment order was cancelled. Please create a new order.'
+        message: `This payment order was ${payment.status}. Please create a new order.`
       });
+    }
+
+    // Prevent reusing the same Razorpay paymentId across distinct resume orders
+    if (ResumePayment.findOne) {
+      const replayPayment = await ResumePayment.findOne({ paymentId, status: 'SUCCESS' });
+      if (replayPayment && replayPayment.orderId !== orderId) {
+        return res.status(409).json({
+          success: false,
+          code: 'PAYMENT_ID_ALREADY_USED',
+          message: 'This payment transaction ID has already been applied to another resume order.'
+        });
+      }
     }
 
     // Cryptographic signature verification using HMAC-SHA256
@@ -626,6 +663,36 @@ exports.verifyResumePayment = async (req, res) => {
         code: 'INVALID_PAYMENT_SIGNATURE',
         message: 'Payment verification failed: cryptographic signature mismatch.'
       });
+    }
+
+    // When Razorpay SDK client is active, confirm authoritative order, amount, currency & status with Razorpay API
+    if (isLiveGatewayConfigured()) {
+      const rzpPayment = await fetchPayment(paymentId);
+      if (!rzpPayment) {
+        return res.status(502).json({
+          success: false,
+          code: 'RAZORPAY_VERIFICATION_UNAVAILABLE',
+          message: 'Could not verify payment status with Razorpay gateway.'
+        });
+      }
+      if (
+        rzpPayment.order_id !== payment.orderId ||
+        Number(rzpPayment.amount) !== Number(payment.amountInPaise) ||
+        String(rzpPayment.currency || '').toUpperCase() !== String(payment.currency || 'INR').toUpperCase()
+      ) {
+        return res.status(400).json({
+          success: false,
+          code: 'PAYMENT_AMOUNT_OR_ORDER_MISMATCH',
+          message: 'Payment amount, currency, or order ID did not match ₹50 resume fee.'
+        });
+      }
+      if (!['captured', 'authorized'].includes(String(rzpPayment.status).toLowerCase())) {
+        return res.status(400).json({
+          success: false,
+          code: 'PAYMENT_NOT_CAPTURED',
+          message: `Payment status '${rzpPayment.status}' cannot unlock resume PDF.`
+        });
+      }
     }
 
     // Valid Payment: Activate download for this exact resumeVersion and assign unique persistent invoice number
