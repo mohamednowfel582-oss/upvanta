@@ -89,24 +89,12 @@ export const AuthProvider = ({ children }) => {
     setSessionNotice('');
     const data = await authAPI.login(identifier, password);
 
-    // Chrome OTP gate: backend returns requiresOTP with NO token. Do NOT store or issue JWT yet.
-    if (data?.requiresOTP || data?.otpRequired) {
-      return data;
-    }
-
     if (data?.success && data?.token) {
       return establishAuthenticatedSession(data);
     }
 
     return data;
   };
-
-  const completeChromeLogin = useCallback(
-    (verifyData) => {
-      return establishAuthenticatedSession(verifyData);
-    },
-    [establishAuthenticatedSession]
-  );
 
   const logout = useCallback(
     async ({ skipServerCall = false, notice = '' } = {}) => {
@@ -154,7 +142,7 @@ export const AuthProvider = ({ children }) => {
         sessionNotice,
         clearSessionNotice,
         login,
-        completeChromeLogin,
+        establishAuthenticatedSession,
         logout,
         clearLocalSession,
         updatePasswordSuccess,

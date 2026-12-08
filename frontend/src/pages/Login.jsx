@@ -5,7 +5,6 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { authAPI } from '../services/api';
 import { Alert } from '../components/Alert';
-import { ChromeOTPModal } from '../components/ChromeOTPModal';
 import { GoogleAuthButton } from '../components/GoogleAuthButton';
 import { UpvantaLogo } from '../components/UpvantaLogo';
 
@@ -17,9 +16,8 @@ export const Login = () => {
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [mobileRestriction, setMobileRestriction] = useState(null);
-  const [chromeChallenge, setChromeChallenge] = useState(null);
 
-  const { login, completeChromeLogin, sessionNotice, clearSessionNotice } = useAuth();
+  const { login, sessionNotice, clearSessionNotice } = useAuth();
   const { t } = useLanguage();
   const navigate = useNavigate();
 
@@ -69,12 +67,6 @@ export const Login = () => {
 
     try {
       const result = await login(identifier.trim(), password);
-
-      if (result?.requiresOTP || result?.otpRequired) {
-        setChromeChallenge(result);
-        return;
-      }
-
       finishAuthenticatedRedirect(result);
     } catch (err) {
       if (err.code === 'MOBILE_TIME_RESTRICTED') {
@@ -89,14 +81,6 @@ export const Login = () => {
       }
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleChromeOtpVerified = (verifyResponse) => {
-    const authResult = completeChromeLogin(verifyResponse);
-    setChromeChallenge(null);
-    if (authResult?.success) {
-      finishAuthenticatedRedirect(authResult);
     }
   };
 
@@ -281,14 +265,6 @@ export const Login = () => {
           </div>
         )}
       </div>
-
-      {chromeChallenge && (
-        <ChromeOTPModal
-          challenge={chromeChallenge}
-          onVerified={handleChromeOtpVerified}
-          onClose={() => setChromeChallenge(null)}
-        />
-      )}
     </div>
   );
 };

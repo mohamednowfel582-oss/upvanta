@@ -268,13 +268,10 @@ async function runModule6Suite() {
   });
 
   // -------------------------------------------------------------
-  // SECTION 2: Chrome Login Email OTP Gate & Security Guards
+  // SECTION 2: Chrome Browser Direct Login & Anti-Spoofing
   // -------------------------------------------------------------
 
-  let chromeAttemptId = null;
-  let capturedChromeOTP = null;
-
-  await runTest('Chrome Login Gate & Anti-Spoofing: Ignores fake body browser fields, blocks token, stores SHA-256 OTP hash', async () => {
+  await runTest('Chrome Browser Direct Login & Anti-Spoofing: Issues JWT, UserSession & TrustedDevice directly without OTP', async () => {
     clearTestDeliveryInbox();
     const res = await callApp(
       app,
@@ -292,220 +289,27 @@ async function runModule6Suite() {
     );
 
     assert.strictEqual(res.status, 200);
-    assert.strictEqual(res.body.requiresOTP, true);
-    assert.strictEqual(res.body.code, 'CHROME_OTP_REQUIRED');
-    assert.strictEqual(res.body.token, undefined, 'No JWT token may be issued before Chrome OTP verification');
-    assert.ok(res.body.attemptId, 'Login attempt ID must be returned');
-    assert.strictEqual(res.body.deviceInfo.browserName, 'Google Chrome');
-    assert.strictEqual(res.body.deviceInfo.browserVersion, '123.0.6312.86');
-
-    chromeAttemptId = res.body.attemptId;
-
-    const inbox = getTestDeliveryInbox();
-    assert.strictEqual(inbox.length, 1);
-    assert.strictEqual(inbox[0].type, 'CHROME_LOGIN_OTP');
-    assert.match(inbox[0].otp, /^\d{6}$/);
-    capturedChromeOTP = inbox[0].otp;
-
-    // Verify OTP stored strictly as SHA-256 hash
-    const otpRec = await LoginOTP.findOne({ attemptId: chromeAttemptId, isUsed: false });
-    assert.ok(otpRec);
-    assert.strictEqual(otpRec.otpHash, hashOTP(capturedChromeOTP));
-    assert.notStrictEqual(otpRec.otpHash, capturedChromeOTP);
-
-    // Ensure LoginActivity shows BLOCKED + OTP_PENDING and zero plaintext OTP leakage
-    const act = await LoginActivity.findOne({ attemptId: chromeAttemptId });
-    assert.strictEqual(act.loginStatus, 'BLOCKED');
-    assert.strictEqual(act.verificationStatus, 'OTP_PENDING');
-    assert.ok(!JSON.stringify(act).includes(capturedChromeOTP), 'OTP must never be stored in LoginActivity');
-  });
-
-  await runTest('Chrome OTP Binding: Verifying from different browser/device (Firefox) is blocked with 403', async () => {
-    const res = await callApp(
-      app,
-      'POST',
-      '/api/security/chrome-otp/verify',
-      { attemptId: chromeAttemptId, otp: capturedChromeOTP },
-      { 'user-agent': FIREFOX_WIN_UA }
-    );
-    assert.strictEqual(res.status, 403);
-    assert.strictEqual(res.body.code, 'OTP_DEVICE_MISMATCH');
-  });
-
-  await runTest('Chrome OTP Resend Cooldown: Immediate resend returns 429 OTP_COOLDOWN_ACTIVE', async () => {
-    const res = await callApp(
-      app,
-      'POST',
-      '/api/security/chrome-otp/request',
-      { attemptId: chromeAttemptId },
-      { 'user-agent': CHROME_WIN_UA }
-    );
-    assert.strictEqual(res.status, 429);
-    assert.strictEqual(res.body.code, 'OTP_COOLDOWN_ACTIVE');
-    assert.ok(res.body.remainingSeconds >= 1);
-  });
-
-  await runTest('Chrome OTP Resend After Cooldown: Issues fresh OTP and invalidates previous OTP', async () => {
-    const oldOtpRec = await LoginOTP.findOne({ attemptId: chromeAttemptId, isUsed: false });
-    oldOtpRec.resendCooldownUntil = new Date(Date.now() - 1000);
-    await oldOtpRec.save();
-
-    clearTestDeliveryInbox();
-    const res = await callApp(
-      app,
-      'POST',
-      '/api/auth/chrome-otp/request',
-      { attemptId: chromeAttemptId },
-      { 'user-agent': CHROME_WIN_UA }
-    );
-    assert.strictEqual(res.status, 200);
-    assert.strictEqual(res.body.code, 'CHROME_OTP_SENT');
-
-    const inbox = getTestDeliveryInbox();
-    assert.strictEqual(inbox.length, 1);
-    const newOtp = inbox[0].otp;
-
-    // Old OTP must fail verification now
-    const staleTry = await callApp(
-      app,
-      'POST',
-      '/api/security/chrome-otp/verify',
-      { attemptId: chromeAttemptId, otp: capturedChromeOTP },
-      { 'user-agent': CHROME_WIN_UA }
-    );
-    // Note: in rare 1-in-900k chance newOtp === capturedChromeOTP, skip assert
-    if (newOtp !== capturedChromeOTP) {
-      assert.strictEqual(staleTry.status, 400);
-    }
-    capturedChromeOTP = newOtp;
-  });
-
-  await runTest('Chrome OTP Verification: Valid OTP issues session, logs SUCCESS/VERIFIED, registers trusted device, and blocks replay', async () => {
-    // Reset attemptCount from stale test if needed
-    const rec = await LoginOTP.findOne({ attemptId: chromeAttemptId, isUsed: false });
-    rec.attemptCount = 0;
-    await rec.save();
-
-    const res = await callApp(
-      app,
-      'POST',
-      '/api/security/chrome-otp/verify',
-      { attemptId: chromeAttemptId, otp: capturedChromeOTP },
-      { 'user-agent': CHROME_WIN_UA, 'x-forwarded-for': '203.0.113.88' }
-    );
-
-    assert.strictEqual(res.status, 200);
     assert.strictEqual(res.body.success, true);
-    assert.ok(res.body.token, 'Authenticated JWT must be issued after valid OTP');
-    assert.strictEqual(res.body.trustedDevice.isTrusted, true);
+    assert.strictEqual(res.body.requiresOTP, undefined, 'Normal Chrome login must not require OTP');
+    assert.ok(res.body.token, 'Authenticated JWT must be issued directly for Chrome login');
+    assert.ok(res.body.session?.id, 'UserSession must be created directly for Chrome login');
+    assert.strictEqual(res.body.trustedDevice?.isTrusted, true);
+    assert.strictEqual(getTestDeliveryInbox().length, 0, 'No login OTP email should be dispatched');
+
     chromeDesktopToken = res.body.token;
     chromeTrustedDeviceId = res.body.trustedDevice.id;
 
-    // Verify LoginActivity updated to SUCCESS + VERIFIED
-    const act = await LoginActivity.findOne({ attemptId: chromeAttemptId });
-    assert.strictEqual(act.loginStatus, 'SUCCESS');
-    assert.strictEqual(act.verificationStatus, 'VERIFIED');
-
-    // Replay check with identical OTP must fail cleanly
-    const replayRes = await callApp(
-      app,
-      'POST',
-      '/api/security/chrome-otp/verify',
-      { attemptId: chromeAttemptId, otp: capturedChromeOTP },
-      { 'user-agent': CHROME_WIN_UA }
-    );
-    assert.strictEqual(replayRes.status, 400);
-    assert.strictEqual(replayRes.body.code, 'OTP_ALREADY_USED');
-  });
-
-  await runTest('Chrome OTP 3-Attempt Lockout: Three wrong codes lock OTP and block even the real code', async () => {
-    clearTestDeliveryInbox();
-    const initRes = await callApp(
-      app,
-      'POST',
-      '/api/auth/login',
-      { identifier: 'alex@vylo.com', password: 'Password123' },
-      { 'user-agent': CHROME_WIN_UA }
-    );
-    const lockAttemptId = initRes.body.attemptId;
-    const realOtp = getTestDeliveryInbox()[0].otp;
-    const wrongOtp = realOtp === '111111' ? '222222' : '111111';
-
-    const fail1 = await callApp(
-      app,
-      'POST',
-      '/api/security/chrome-otp/verify',
-      { attemptId: lockAttemptId, otp: wrongOtp },
-      { 'user-agent': CHROME_WIN_UA }
-    );
-    assert.strictEqual(fail1.status, 400);
-    assert.strictEqual(fail1.body.remainingAttempts, 2);
-
-    const fail2 = await callApp(
-      app,
-      'POST',
-      '/api/security/chrome-otp/verify',
-      { attemptId: lockAttemptId, otp: wrongOtp },
-      { 'user-agent': CHROME_WIN_UA }
-    );
-    assert.strictEqual(fail2.status, 400);
-    assert.strictEqual(fail2.body.remainingAttempts, 1);
-
-    const fail3 = await callApp(
-      app,
-      'POST',
-      '/api/security/chrome-otp/verify',
-      { attemptId: lockAttemptId, otp: wrongOtp },
-      { 'user-agent': CHROME_WIN_UA }
-    );
-    assert.strictEqual(fail3.status, 403);
-    assert.strictEqual(fail3.body.code, 'OTP_LOCKED');
-
-    // Real OTP must still be rejected while locked
-    const afterLock = await callApp(
-      app,
-      'POST',
-      '/api/security/chrome-otp/verify',
-      { attemptId: lockAttemptId, otp: realOtp },
-      { 'user-agent': CHROME_WIN_UA }
-    );
-    assert.strictEqual(afterLock.status, 403);
-    assert.strictEqual(afterLock.body.code, 'OTP_LOCKED');
-
-    const act = await LoginActivity.findOne({ attemptId: lockAttemptId });
-    assert.strictEqual(act.loginStatus, 'BLOCKED');
-    assert.strictEqual(act.verificationStatus, 'LOCKED');
-  });
-
-  await runTest('Chrome OTP Expiry: Expired 10-minute OTP is rejected with 400 OTP_EXPIRED and logged', async () => {
-    clearTestDeliveryInbox();
-    const initRes = await callApp(
-      app,
-      'POST',
-      '/api/auth/login',
-      { identifier: 'alex@vylo.com', password: 'Password123' },
-      { 'user-agent': CHROME_WIN_UA }
-    );
-    const expAttemptId = initRes.body.attemptId;
-    const realOtp = getTestDeliveryInbox()[0].otp;
-
-    const rec = await LoginOTP.findOne({ attemptId: expAttemptId, isUsed: false });
-    rec.expiresAt = new Date(Date.now() - 5 * 60 * 1000);
-    await rec.save();
-
-    const expRes = await callApp(
-      app,
-      'POST',
-      '/api/security/chrome-otp/verify',
-      { attemptId: expAttemptId, otp: realOtp },
-      { 'user-agent': CHROME_WIN_UA }
-    );
-    assert.strictEqual(expRes.status, 400);
-    assert.strictEqual(expRes.body.code, 'OTP_EXPIRED');
-
-    const act = await LoginActivity.findOne({ attemptId: expAttemptId });
-    assert.strictEqual(act.loginStatus, 'FAILED');
-    assert.strictEqual(act.verificationStatus, 'EXPIRED');
+    // Verify server-parsed browser info & LoginActivity recorded as SUCCESS
+    const historyRes = await callApp(app, 'GET', '/api/security/login-activity', null, {
+      authorization: `Bearer ${chromeDesktopToken}`,
+      'user-agent': CHROME_WIN_UA
+    });
+    assert.strictEqual(historyRes.status, 200);
+    const chromeAct = historyRes.body.activities[0];
+    assert.strictEqual(chromeAct.browserName, 'Google Chrome');
+    assert.strictEqual(chromeAct.browserVersion, '123.0.6312.86');
+    assert.strictEqual(chromeAct.loginStatus, 'SUCCESS');
+    assert.strictEqual(chromeAct.verificationStatus, 'NOT_REQUIRED');
   });
 
   // -------------------------------------------------------------
@@ -568,7 +372,7 @@ async function runModule6Suite() {
     assert.strictEqual(latestAct.verificationStatus, 'BLOCKED_TIME_WINDOW');
   });
 
-  await runTest('Mobile Login Inside Window (10:00 AM - 1:00 PM IST): Non-Chrome Mobile succeeds & Chrome Mobile completes OTP', async () => {
+  await runTest('Mobile Login Inside Window (10:00 AM - 1:00 PM IST): Non-Chrome & Chrome Mobile both succeed directly', async () => {
     const mobileOk = await callApp(
       app,
       'POST',
@@ -584,7 +388,7 @@ async function runModule6Suite() {
     assert.strictEqual(mobileOk.body.session.deviceType, 'Mobile');
 
     clearTestDeliveryInbox();
-    const chromeMobileInit = await callApp(
+    const chromeMobileOk = await callApp(
       app,
       'POST',
       '/api/auth/login',
@@ -594,23 +398,11 @@ async function runModule6Suite() {
         'x-test-timestamp': '2026-12-05T12:15:00+05:30'
       }
     );
-    assert.strictEqual(chromeMobileInit.status, 200);
-    assert.strictEqual(chromeMobileInit.body.requiresOTP, true);
-
-    const mobileChromeOtp = getTestDeliveryInbox()[0].otp;
-    const chromeMobileVerify = await callApp(
-      app,
-      'POST',
-      '/api/security/chrome-otp/verify',
-      { attemptId: chromeMobileInit.body.attemptId, otp: mobileChromeOtp },
-      {
-        'user-agent': CHROME_MOBILE_UA,
-        'x-test-timestamp': '2026-12-05T12:16:00+05:30'
-      }
-    );
-    assert.strictEqual(chromeMobileVerify.status, 200);
-    assert.ok(chromeMobileVerify.body.token);
-    assert.strictEqual(chromeMobileVerify.body.session.deviceType, 'Mobile');
+    assert.strictEqual(chromeMobileOk.status, 200);
+    assert.strictEqual(chromeMobileOk.body.requiresOTP, undefined);
+    assert.ok(chromeMobileOk.body.token);
+    assert.strictEqual(chromeMobileOk.body.session.deviceType, 'Mobile');
+    assert.strictEqual(getTestDeliveryInbox().length, 0);
   });
 
   // -------------------------------------------------------------

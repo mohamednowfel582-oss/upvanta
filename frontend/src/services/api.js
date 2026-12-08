@@ -44,9 +44,7 @@ async function request(endpoint, options = {}) {
     const isAuthChallengeEndpoint =
       endpoint.startsWith('/auth/login') ||
       endpoint.startsWith('/auth/register') ||
-      endpoint.startsWith('/auth/forgot-password') ||
-      endpoint.startsWith('/auth/chrome-otp') ||
-      endpoint.startsWith('/security/chrome-otp');
+      endpoint.startsWith('/auth/forgot-password');
 
     if (
       response.status === 401 &&
@@ -627,18 +625,8 @@ export const languageAPI = {
   getHistory: () => request('/languages/history')
 };
 
-// Module 6: Login Activity, Chrome OTP, Trusted Devices & Session Security APIs
+// Module 6: Login Activity, Trusted Devices & Session Security APIs
 export const securityAPI = {
-  requestChromeOTP: (payload) =>
-    request('/security/chrome-otp/request', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    }),
-  verifyChromeOTP: ({ attemptId, otp }) =>
-    request('/security/chrome-otp/verify', {
-      method: 'POST',
-      body: JSON.stringify({ attemptId, otp })
-    }),
   getLoginActivity: ({ limit = 50, status } = {}) => {
     const params = new URLSearchParams();
     if (limit) params.set('limit', String(limit));

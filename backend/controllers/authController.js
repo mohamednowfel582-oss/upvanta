@@ -1,24 +1,16 @@
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
-const LoginOTP = require('../models/LoginOTP');
 const UserSession = require('../models/UserSession');
 const PasswordResetHistory = require('../models/PasswordResetHistory');
 const { extractClientInfo, computeDeviceFingerprint } = require('../utils/deviceDetector');
 const { checkMobileLoginWindow, resolveRequestCheckDate } = require('../utils/timeWindow');
-const { generateSecureOTP, hashOTP } = require('../utils/cryptoUtils');
-const { sendLoginOTP, maskDestination } = require('../services/deliveryService');
 const {
   recordLoginActivity,
   completeAuthenticatedLogin,
-  sanitizeClientDeviceSummary,
   maskIdentifier,
   saveOrUpdateDoc
 } = require('../services/securityService');
-
-const OTP_EXPIRY_MINUTES = parseInt(process.env.OTP_EXPIRY_MINUTES || '10', 10);
-const OTP_RESEND_COOLDOWN_SECONDS = parseInt(process.env.OTP_RESEND_COOLDOWN_SECONDS || '60', 10);
-const MAX_OTP_ATTEMPTS = parseInt(process.env.MAX_OTP_ATTEMPTS || '3', 10);
 
 function newAttemptId() {
   return crypto.randomUUID ? crypto.randomUUID() : crypto.randomBytes(16).toString('hex');
@@ -238,85 +230,7 @@ exports.login = async (req, res) => {
       }
     }
 
-    // Module 6 Security Rule 2: Chrome browser logins require email OTP verification before session issuance
-    if (clientInfo.isChrome) {
-      if (!user.email) {
-        return res.status(400).json({
-          success: false,
-          message: 'A registered email address is required for Chrome verification.'
-        });
-      }
-
-      const now = new Date();
-      const activity = await recordLoginActivity({
-        userId: user._id,
-        attemptId,
-        identifierMasked: maskIdentifier(user.email),
-        clientInfo,
-        deviceFingerprint,
-        loginStatus: 'BLOCKED',
-        verificationStatus: 'OTP_PENDING',
-        loginAt: now
-      });
-
-      const rawOTP = generateSecureOTP(6);
-      const otpHash = hashOTP(rawOTP);
-      const expiresAt = new Date(now.getTime() + OTP_EXPIRY_MINUTES * 60 * 1000);
-      const resendCooldownUntil = new Date(now.getTime() + OTP_RESEND_COOLDOWN_SECONDS * 1000);
-
-      await LoginOTP.create({
-        userId: user._id,
-        attemptId,
-        loginActivityId: activity ? activity._id : null,
-        action: 'CHROME_LOGIN_OTP',
-        email: user.email.toLowerCase(),
-        deviceFingerprint,
-        ipAddress: clientInfo.ipAddress,
-        otpHash,
-        expiresAt,
-        resendCooldownUntil,
-        attemptCount: 0,
-        maxAttempts: MAX_OTP_ATTEMPTS,
-        isUsed: false,
-        isLocked: false,
-        isVerified: false
-      });
-
-      const delivery = await sendLoginOTP({
-        destination: user.email,
-        otp: rawOTP,
-        deviceName: clientInfo.deviceName,
-        ipAddress: clientInfo.ipAddress,
-        location: clientInfo.location?.label
-      });
-
-      if (delivery?.attemptedRealDelivery && !delivery.delivered) {
-        return res.status(502).json({
-          success: false,
-          code: 'EMAIL_DELIVERY_FAILED',
-          message: 'We could not send your Chrome verification OTP email right now. Please try again shortly.'
-        });
-      }
-
-      return res.status(200).json({
-        success: true,
-        requiresOTP: true,
-        otpRequired: true,
-        code: 'CHROME_OTP_REQUIRED',
-        attemptId,
-        destination: maskDestination(user.email),
-        emailDelivered: Boolean(delivery?.delivered),
-        deliveryMode: delivery?.provider || 'dev_inbox_only',
-        expiresAt,
-        cooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
-        deviceInfo: sanitizeClientDeviceSummary(clientInfo),
-        message: delivery?.delivered
-          ? 'Google Chrome login detected. Please verify the 6-digit OTP emailed to your registered address.'
-          : 'Google Chrome login detected. Please verify the 6-digit OTP sent to your registered email.'
-      });
-    }
-
-    // Standard authenticated login (Non-Chrome Desktop, Tablet, or Mobile within IST window)
+    // Standard authenticated login across all desktop/Chrome browsers and authorized mobile IST window
     const { token, session, trustedDevice } = await completeAuthenticatedLogin({
       user,
       clientInfo,

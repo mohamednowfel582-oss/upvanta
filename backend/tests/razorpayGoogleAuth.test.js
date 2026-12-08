@@ -500,7 +500,7 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
       assert.strictEqual(db.users.length, 0);
     });
 
-    test('Preserves Chrome Login Email OTP and Mobile IST Window gates on Google login + single-use exchange code', async () => {
+    test('Google OAuth logs in directly in Chrome without OTP while preserving Mobile IST Window and single-use exchange code', async () => {
       const code = issueOneTimeExchangeCode(
         {
           sub: 'google_sub_chrome_55',
@@ -511,16 +511,17 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
         'login'
       );
 
-      // Chrome browser exchanging callback code MUST hit Chrome Email OTP gate (no JWT yet!)
+      // Chrome browser exchanging callback code issues JWT + UserSession + LoginActivity directly
       const chromeExchange = await request(app)
         .post('/api/auth/google/exchange')
         .set('User-Agent', CHROME_UA)
         .send({ code });
 
       assert.strictEqual(chromeExchange.status, 200);
-      assert.strictEqual(chromeExchange.body.requiresOTP, true);
-      assert.strictEqual(chromeExchange.body.token, undefined, 'Chrome OTP gate must block premature JWT');
-      assert.ok(chromeExchange.body.attemptId);
+      assert.strictEqual(chromeExchange.body.requiresOTP, undefined);
+      assert.ok(chromeExchange.body.token, 'Chrome Google login must issue JWT directly');
+      assert.strictEqual(chromeExchange.body.session.loginMethod, 'GOOGLE');
+      assert.strictEqual(getTestDeliveryInbox().length, 0);
 
       // Replay of same exchange code is rejected
       const replayRes = await request(app)
@@ -529,14 +530,12 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
         .send({ code });
       assert.strictEqual(replayRes.status, 400);
 
-      // Complete Chrome OTP verification -> issues session + JWT
-      const otp = getTestDeliveryInbox().slice(-1)[0].otp;
-      const otpVerify = await request(app)
-        .post('/api/security/chrome-otp/verify')
-        .set('User-Agent', CHROME_UA)
-        .send({ attemptId: chromeExchange.body.attemptId, otp });
-      assert.strictEqual(otpVerify.status, 200);
-      assert.ok(otpVerify.body.token);
+      // Verify issued JWT authenticates /api/auth/me and tracks session
+      const meRes = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${chromeExchange.body.token}`);
+      assert.strictEqual(meRes.status, 200);
+      assert.strictEqual(meRes.body.user.email, 'chrome.google@example.com');
 
       // Mobile outside 10 AM - 1 PM IST blocked cleanly even via Google
       setGoogleVerifierForTest(async () => ({
@@ -584,7 +583,7 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
       }
     });
 
-    test('Chrome OTP SMTP delivery sends 6-digit OTP to user email without logging OTP, enforces cooldown & handles SMTP failures', async () => {
+    test('Normal Chrome email/password login issues JWT and UserSession directly without sending OTP via SMTP', async () => {
       await User.create({
         name: 'Mohan Test',
         email: 'mohan.otp@gmail.com',
@@ -599,71 +598,42 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
         }
       });
 
-      const loggedLines = [];
-      const origLog = console.log;
-      console.log = (...args) => loggedLines.push(args.join(' '));
-      let loginRes;
-      try {
-        loginRes = await request(app)
-          .post('/api/auth/login')
-          .set('User-Agent', CHROME_UA)
-          .send({ email: 'mohan.otp@gmail.com', password: 'Password123' });
-      } finally {
-        console.log = origLog;
-      }
+      const loginRes = await request(app)
+        .post('/api/auth/login')
+        .set('User-Agent', CHROME_UA)
+        .send({ email: 'mohan.otp@gmail.com', password: 'Password123' });
 
       assert.strictEqual(loginRes.status, 200);
-      assert.strictEqual(loginRes.body.requiresOTP, true);
-      assert.strictEqual(loginRes.body.emailDelivered, true);
-      assert.strictEqual(loginRes.body.deliveryMode, 'smtp');
-      assert.strictEqual(sentMails.length, 1);
-      assert.strictEqual(sentMails[0].to, 'mohan.otp@gmail.com');
-      assert.match(sentMails[0].subject, /Chrome Security Verification/i);
+      assert.strictEqual(loginRes.body.requiresOTP, undefined);
+      assert.ok(loginRes.body.token, 'JWT must be issued directly for Chrome login');
+      assert.ok(loginRes.body.session?.id, 'UserSession ID must be returned');
+      assert.strictEqual(sentMails.length, 0, 'No login OTP email must be sent on normal Chrome login');
 
-      const otpMatch = sentMails[0].text.match(/Verification Code:\s*(\d{6})/);
-      assert.ok(otpMatch, 'SMTP email body must include 6-digit OTP');
-      const emailedOtp = otpMatch[1];
+      const createdSession = await UserSession.findById(loginRes.body.session.id);
+      assert.ok(createdSession);
+      assert.strictEqual(createdSession.loginMethod, 'STANDARD');
+      assert.strictEqual(createdSession.isActive, true);
 
-      // Ensure OTP value was NEVER logged to stdout
-      for (const line of loggedLines) {
-        assert.ok(!line.includes(emailedOtp), 'OTP must never be logged to console stdout');
-      }
+      // Verify JWT authenticates protected endpoints & logout revokes session
+      const meRes = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${loginRes.body.token}`);
+      assert.strictEqual(meRes.status, 200);
 
-      // Resend immediately hits 60s cooldown
-      const resendCooldown = await request(app)
-        .post('/api/security/chrome-otp/request')
-        .set('User-Agent', CHROME_UA)
-        .send({ attemptId: loginRes.body.attemptId });
-      assert.strictEqual(resendCooldown.status, 429);
-      assert.strictEqual(resendCooldown.body.code, 'OTP_COOLDOWN_ACTIVE');
+      const logoutRes = await request(app)
+        .post('/api/auth/logout')
+        .set('Authorization', `Bearer ${loginRes.body.token}`);
+      assert.strictEqual(logoutRes.status, 200);
 
-      // When SMTP rejects after cooldown expires, resend returns 502 EMAIL_DELIVERY_FAILED cleanly
-      const LoginOTP = require('../models/LoginOTP');
-      const otpDoc = await LoginOTP.findOne({ attemptId: loginRes.body.attemptId, isUsed: false });
-      otpDoc.resendCooldownUntil = new Date(Date.now() - 1000);
-      setEmailTransporterForTest({
-        sendMail: async () => {
-          throw new Error('535 5.7.8 Username and Password not accepted');
-        }
-      });
-
-      const failedResend = await request(app)
-        .post('/api/security/chrome-otp/request')
-        .set('User-Agent', CHROME_UA)
-        .send({ attemptId: loginRes.body.attemptId });
-      assert.strictEqual(failedResend.status, 502);
-      assert.strictEqual(failedResend.body.code, 'EMAIL_DELIVERY_FAILED');
+      const revokedRes = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${loginRes.body.token}`);
+      assert.strictEqual(revokedRes.status, 401);
     });
   });
 
   describe('3. Resend Email API (HTTPS 443 Primary Transport)', () => {
-    test('Resend delivers Chrome login OTP cleanly, never logs OTP or API key, and completes OTP verification flow', async () => {
-      await User.create({
-        name: 'Resend Chrome User',
-        email: 'chrome.resend@example.com',
-        password: 'Password123'
-      });
-
+    test('Resend delivers OTP cleanly via shared delivery service without logging OTP or API key', async () => {
       const prevFrom = process.env.EMAIL_FROM;
       const prevKey = process.env.RESEND_API_KEY;
       process.env.RESEND_API_KEY = 're_test_secret_key_should_never_log_999';
@@ -674,7 +644,7 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
         emails: {
           send: async (payload) => {
             dispatchedEmails.push(payload);
-            return { data: { id: 're_msg_chrome_101' }, error: null };
+            return { data: { id: 're_msg_otp_101' }, error: null };
           }
         }
       });
@@ -682,45 +652,33 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
       const loggedLines = [];
       const origLog = console.log;
       console.log = (...args) => loggedLines.push(args.join(' '));
-      let loginRes;
+      let sendRes;
       try {
         assert.strictEqual(isEmailProviderConfigured(), true);
-        loginRes = await request(app)
-          .post('/api/auth/login')
-          .set('User-Agent', CHROME_UA)
-          .send({ email: 'chrome.resend@example.com', password: 'Password123' });
+        sendRes = await sendOTP({
+          destination: 'user.resend@example.com',
+          resetMethod: 'EMAIL',
+          otp: '739201'
+        });
       } finally {
         console.log = origLog;
         process.env.EMAIL_FROM = prevFrom;
         process.env.RESEND_API_KEY = prevKey;
       }
 
-      assert.strictEqual(loginRes.status, 200);
-      assert.strictEqual(loginRes.body.requiresOTP, true);
-      assert.strictEqual(loginRes.body.emailDelivered, true);
-      assert.strictEqual(loginRes.body.deliveryMode, 'resend');
+      assert.strictEqual(sendRes.success, true);
+      assert.strictEqual(sendRes.delivered, true);
+      assert.strictEqual(sendRes.provider, 'resend');
+      assert.strictEqual(sendRes.messageId, 're_msg_otp_101');
       assert.strictEqual(dispatchedEmails.length, 1);
       assert.strictEqual(dispatchedEmails[0].from, 'UPVANTA Security <security@upvanta.test>');
-      assert.deepStrictEqual(dispatchedEmails[0].to, ['chrome.resend@example.com']);
-      assert.match(dispatchedEmails[0].subject, /Chrome Security Verification/i);
-
-      const otpMatch = dispatchedEmails[0].text.match(/Verification Code:\s*(\d{6})/);
-      assert.ok(otpMatch, 'Resend email must carry 6-digit OTP');
-      const rawOtp = otpMatch[1];
+      assert.deepStrictEqual(dispatchedEmails[0].to, ['user.resend@example.com']);
+      assert.match(dispatchedEmails[0].text, /Verification Code:\s*739201/);
 
       for (const line of loggedLines) {
-        assert.ok(!line.includes(rawOtp), 'OTP must never be logged');
+        assert.ok(!line.includes('739201'), 'OTP must never be logged');
         assert.ok(!line.includes('re_test_secret_key_should_never_log_999'), 'API key must never be logged');
       }
-
-      // Complete Chrome OTP verification and confirm JWT + active session are issued
-      const verifyRes = await request(app)
-        .post('/api/security/chrome-otp/verify')
-        .set('User-Agent', CHROME_UA)
-        .send({ attemptId: loginRes.body.attemptId, otp: rawOtp });
-      assert.strictEqual(verifyRes.status, 200);
-      assert.ok(verifyRes.body.token);
-      assert.strictEqual(verifyRes.body.success, true);
     });
 
     test('Resend invalid API key, provider rejection, and network error return explicit errors without false success', async () => {
@@ -766,10 +724,10 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
           assert.ok(!l.includes('re_invalid_unit_key_12345'), 'API key must never appear in error logs');
         }
 
-        // 2. Provider rejection (e.g., unverified sender domain 403) propagates 502 on Chrome login
+        // 2. Provider rejection (e.g., unverified sender domain 403) returns 502 EMAIL_DELIVERY_FAILED on Forgot Password OTP
         await User.create({
           name: 'Blocked Mail User',
-          email: 'chrome.reject@example.com',
+          email: 'forgot.reject@example.com',
           password: 'Password123'
         });
 
@@ -786,14 +744,12 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
           }
         });
 
-        const rejectedChrome = await request(app)
-          .post('/api/auth/login')
-          .set('User-Agent', CHROME_UA)
-          .send({ email: 'chrome.reject@example.com', password: 'Password123' });
-        assert.strictEqual(rejectedChrome.status, 502);
-        assert.strictEqual(rejectedChrome.body.success, false);
-        assert.strictEqual(rejectedChrome.body.code, 'EMAIL_DELIVERY_FAILED');
-        assert.strictEqual(rejectedChrome.body.token, undefined);
+        const rejectedReset = await request(app)
+          .post('/api/auth/forgot-password/request')
+          .send({ identifier: 'forgot.reject@example.com', resetMethod: 'EMAIL' });
+        assert.strictEqual(rejectedReset.status, 502);
+        assert.strictEqual(rejectedReset.body.success, false);
+        assert.strictEqual(rejectedReset.body.code, 'EMAIL_DELIVERY_FAILED');
 
         // 3. Network error (thrown exception) fails cleanly without reporting success
         setResendClientForTest({

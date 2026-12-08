@@ -112,45 +112,27 @@ async function runMongoAudit() {
     console.log('  [PASS] MongoDB Audit 1: Registration persists User, TrustedDevice, UserSession & LoginActivity');
     passed++;
 
-    // 2. Chrome login -> OTP stored hashed in MongoDB LoginOTP -> Verified -> Persisted session & trusted device
+    // 2. Chrome direct login -> JWT, UserSession, TrustedDevice & LoginActivity persisted in MongoDB (no Chrome OTP required)
     clearTestDeliveryInbox();
-    const chromeInit = await callApp(
+    const chromeLoginRes = await callApp(
       app,
       'POST',
       '/api/auth/login',
       { identifier: 'audit@vylo.com', password: 'Password123' },
       { 'user-agent': CHROME_UA }
     );
-    assert.strictEqual(chromeInit.status, 200);
-    assert.strictEqual(chromeInit.body.requiresOTP, true);
-    assert.strictEqual(chromeInit.body.token, undefined);
-
-    const otpCode = getTestDeliveryInbox()[0].otp;
-    const otpDb = await LoginOTP.findOne({ attemptId: chromeInit.body.attemptId }).lean();
-    assert.ok(otpDb);
-    assert.strictEqual(otpDb.otpHash, hashOTP(otpCode));
-    assert.strictEqual(otpDb.isUsed, false);
-
-    const verifyRes = await callApp(
-      app,
-      'POST',
-      '/api/security/chrome-otp/verify',
-      { attemptId: chromeInit.body.attemptId, otp: otpCode },
-      { 'user-agent': CHROME_UA }
-    );
-    assert.strictEqual(verifyRes.status, 200);
-    assert.ok(verifyRes.body.token);
-
-    const otpAfter = await LoginOTP.findOne({ attemptId: chromeInit.body.attemptId }).lean();
-    assert.strictEqual(otpAfter.isUsed, true);
-    assert.strictEqual(otpAfter.isVerified, true);
+    assert.strictEqual(chromeLoginRes.status, 200);
+    assert.strictEqual(chromeLoginRes.body.requiresOTP, undefined);
+    assert.ok(chromeLoginRes.body.token);
+    assert.strictEqual(getTestDeliveryInbox().length, 0);
     assert.strictEqual(await TrustedDevice.countDocuments({ userId, isTrusted: true }), 2);
     assert.strictEqual(await UserSession.countDocuments({ userId, isActive: true }), 2);
-    console.log('  [PASS] MongoDB Audit 2: Chrome OTP hashes, single-use consumption, session & device persisted cleanly');
+    assert.strictEqual(await LoginActivity.countDocuments({ userId, loginStatus: 'SUCCESS' }), 2);
+    console.log('  [PASS] MongoDB Audit 2: Chrome direct login persists JWT, session, activity & trusted device cleanly');
     passed++;
 
     // 3. Revoke Chrome Trusted Device -> invalidates Chrome session in MongoDB & rejects Chrome token
-    const chromeDeviceId = verifyRes.body.trustedDevice.id;
+    const chromeDeviceId = chromeLoginRes.body.trustedDevice.id;
     const revokeDevRes = await callApp(
       app,
       'DELETE',
@@ -163,7 +145,7 @@ async function runMongoAudit() {
     assert.strictEqual(await UserSession.countDocuments({ userId, isActive: true }), 1);
 
     const chromeMe = await callApp(app, 'GET', '/api/auth/me', null, {
-      authorization: `Bearer ${verifyRes.body.token}`
+      authorization: `Bearer ${chromeLoginRes.body.token}`
     });
     assert.strictEqual(chromeMe.status, 401);
     assert.strictEqual(chromeMe.body.code, 'SESSION_REVOKED');

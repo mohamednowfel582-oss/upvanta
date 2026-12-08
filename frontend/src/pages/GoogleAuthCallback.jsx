@@ -1,22 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Loader2, ShieldCheck, Clock } from 'lucide-react';
+import { Loader2, Clock } from 'lucide-react';
 import { Link, useNavigate } from '../Router';
 import { authAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { Alert } from '../components/Alert';
-import { ChromeOTPModal } from '../components/ChromeOTPModal';
 import { UpvantaLogo } from '../components/UpvantaLogo';
 
 export const GoogleAuthCallback = () => {
-  const { establishAuthenticatedSession, completeChromeLogin } = useAuth();
+  const { establishAuthenticatedSession } = useAuth();
   const { t } = useLanguage();
   const navigate = useNavigate();
 
-  const [status, setStatus] = useState('exchanging'); // 'exchanging' | 'chrome_otp' | 'error'
+  const [status, setStatus] = useState('exchanging'); // 'exchanging' | 'error'
   const [error, setError] = useState('');
   const [mobileRestriction, setMobileRestriction] = useState(null);
-  const [chromeChallenge, setChromeChallenge] = useState(null);
   const exchangedRef = useRef(false);
 
   useEffect(() => {
@@ -42,15 +40,6 @@ export const GoogleAuthCallback = () => {
     const completeExchange = async () => {
       try {
         const res = await authAPI.exchangeGoogleCode(code);
-
-        if (res?.requiresOTP || res?.otpRequired) {
-          setChromeChallenge({
-            ...res,
-            identifier: res.destination || 'Google Account'
-          });
-          setStatus('chrome_otp');
-          return;
-        }
 
         if (res?.success && res?.token) {
           const authRes = establishAuthenticatedSession(res);
@@ -80,16 +69,6 @@ export const GoogleAuthCallback = () => {
     completeExchange();
   }, [establishAuthenticatedSession, navigate]);
 
-  const handleChromeOtpVerified = (verifiedRes) => {
-    setChromeChallenge(null);
-    const authRes = completeChromeLogin(verifiedRes);
-    if (authRes?.mustChangePassword) {
-      navigate('/change-password', { replace: true });
-    } else {
-      navigate('/', { replace: true });
-    }
-  };
-
   return (
     <div className="auth-page">
       <div className="auth-card" style={{ textAlign: 'center' }}>
@@ -102,14 +81,6 @@ export const GoogleAuthCallback = () => {
             <Loader2 size={32} className="animate-spin" style={{ margin: '0 auto 14px', color: 'var(--brand-primary)' }} />
             <h1 className="auth-title" style={{ fontSize: '1.3rem' }}>{t('auth.completingGoogle')}</h1>
             <p className="auth-subtitle">{t('auth.verifyingSessionSecurity')}</p>
-          </div>
-        )}
-
-        {status === 'chrome_otp' && (
-          <div style={{ padding: '16px 0' }}>
-            <ShieldCheck size={32} style={{ margin: '0 auto 12px', color: 'var(--brand-primary)' }} />
-            <h1 className="auth-title" style={{ fontSize: '1.25rem' }}>{t('deviceSecurity.chromeOtpTitle')}</h1>
-            <p className="auth-subtitle">{t('deviceSecurity.chromeOtpSubtitle')}</p>
           </div>
         )}
 
@@ -132,17 +103,6 @@ export const GoogleAuthCallback = () => {
           </div>
         )}
       </div>
-
-      {chromeChallenge && (
-        <ChromeOTPModal
-          challenge={chromeChallenge}
-          onVerified={handleChromeOtpVerified}
-          onClose={() => {
-            setChromeChallenge(null);
-            navigate('/login', { replace: true });
-          }}
-        />
-      )}
     </div>
   );
 };

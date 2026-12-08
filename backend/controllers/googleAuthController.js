@@ -6,15 +6,11 @@
 
 const crypto = require('crypto');
 const User = require('../models/User');
-const LoginOTP = require('../models/LoginOTP');
 const { extractClientInfo, computeDeviceFingerprint } = require('../utils/deviceDetector');
 const { checkMobileLoginWindow, resolveRequestCheckDate } = require('../utils/timeWindow');
-const { generateSecureOTP, hashOTP } = require('../utils/cryptoUtils');
-const { sendLoginOTP, maskDestination } = require('../services/deliveryService');
 const {
   recordLoginActivity,
   completeAuthenticatedLogin,
-  sanitizeClientDeviceSummary,
   maskIdentifier
 } = require('../services/securityService');
 const {
@@ -27,9 +23,6 @@ const {
   issueOneTimeExchangeCode,
   consumeOneTimeExchangeCode
 } = require('../services/googleAuthService');
-
-const OTP_EXPIRY_MINUTES = parseInt(process.env.OTP_EXPIRY_MINUTES || '10', 10);
-const OTP_RESEND_COOLDOWN_SECONDS = parseInt(process.env.OTP_RESEND_COOLDOWN_SECONDS || '60', 10);
 
 function newAttemptId() {
   return crypto.randomUUID ? crypto.randomUUID() : crypto.randomBytes(16).toString('hex');
@@ -211,82 +204,7 @@ async function authenticateVerifiedGoogleProfile(profile, req, res) {
     }
   }
 
-  // Module 6 Security Rule 2: Chrome browser logins still require email OTP before session issuance
-  if (clientInfo.isChrome) {
-    const now = new Date();
-    const activity = await recordLoginActivity({
-      userId: user._id,
-      attemptId,
-      identifierMasked: maskIdentifier(user.email),
-      clientInfo,
-      deviceFingerprint,
-      loginStatus: 'BLOCKED',
-      verificationStatus: 'OTP_PENDING',
-      loginAt: now
-    });
-
-    const rawOTP = generateSecureOTP(6);
-    const otpHash = hashOTP(rawOTP);
-    const expiresAt = new Date(now.getTime() + OTP_EXPIRY_MINUTES * 60 * 1000);
-    const resendCooldownUntil = new Date(now.getTime() + OTP_RESEND_COOLDOWN_SECONDS * 1000);
-
-    await LoginOTP.create({
-      userId: user._id,
-      attemptId,
-      loginActivityId: activity ? activity._id : null,
-      action: 'CHROME_LOGIN_OTP',
-      email: user.email.toLowerCase(),
-      ipAddress: clientInfo.ipAddress,
-      deviceFingerprint,
-      otpHash,
-      attemptCount: 0,
-      maxAttempts: 3,
-      isUsed: false,
-      isLocked: false,
-      isVerified: false,
-      expiresAt,
-      resendCooldownUntil
-    });
-
-    const delivery = await sendLoginOTP({
-      destination: user.email,
-      otp: rawOTP,
-      deviceName: clientInfo.deviceName,
-      ipAddress: clientInfo.ipAddress,
-      location: clientInfo.location?.label || 'Unavailable'
-    });
-
-    if (delivery?.attemptedRealDelivery && !delivery.delivered) {
-      return res.status(502).json({
-        success: false,
-        code: 'EMAIL_DELIVERY_FAILED',
-        message: 'We could not send your Chrome verification OTP email right now. Please try again shortly.'
-      });
-    }
-
-    return res.status(200).json({
-      success: true,
-      requiresOTP: true,
-      otpRequired: true,
-      isNewUser,
-      authProvider: 'google',
-      code: 'CHROME_OTP_REQUIRED',
-      attemptId,
-      activityId: activity._id,
-      channel: 'EMAIL',
-      destination: maskDestination(user.email),
-      emailDelivered: Boolean(delivery?.delivered),
-      deliveryMode: delivery?.provider || 'dev_inbox_only',
-      expiresInMinutes: OTP_EXPIRY_MINUTES,
-      cooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
-      deviceInfo: sanitizeClientDeviceSummary(clientInfo, deviceFingerprint),
-      message: delivery?.delivered
-        ? 'Google identity verified. A 6-digit Chrome verification code has been emailed to you.'
-        : 'Google identity verified. Chrome browser security requires email OTP verification before signing in.'
-    });
-  }
-
-  // Non-Chrome Desktop or authorized Mobile window: Issue JWT + UserSession + LoginActivity directly
+  // All desktop/Chrome browsers or authorized Mobile window: Issue JWT + UserSession + LoginActivity directly
   const { token, session, trustedDevice } = await completeAuthenticatedLogin({
     user,
     clientInfo,
