@@ -76,14 +76,19 @@ if (!fs.existsSync(uploadsDir)) {
 }
 app.use('/uploads', express.static(uploadsDir));
 
-// Health check
-app.get('/api/health', (req, res) => {
-  res.status(200).json({
-    status: 'ok',
+function buildServiceStatus(statusLabel = 'ok') {
+  return {
+    success: true,
+    status: statusLabel,
     service: 'UPVANTA Backend API',
     environment: process.env.NODE_ENV || 'development',
     database: mongoose.connection.readyState === 1 ? 'mongodb' : 'fallback_store'
-  });
+  };
+}
+
+// Health check
+app.get('/api/health', (req, res) => {
+  res.status(200).json(buildServiceStatus('ok'));
 });
 
 // Routes
@@ -94,13 +99,20 @@ app.use('/api/resumes', resumeRoutes);
 app.use('/api/languages', languageRoutes);
 app.use('/api/security', securityRoutes);
 
-// Serve Frontend in Production / Bundled mode
+// Serve Frontend in monolithic deployments, or return API status at root for split API hosting (e.g., Render)
 const frontendDist = path.join(__dirname, '../frontend/dist');
 if (fs.existsSync(frontendDist)) {
   app.use(express.static(frontendDist));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();
     res.sendFile(path.join(frontendDist, 'index.html'));
+  });
+} else {
+  app.get('/', (req, res) => {
+    res.status(200).json({
+      ...buildServiceStatus('running'),
+      healthEndpoint: '/api/health'
+    });
   });
 }
 

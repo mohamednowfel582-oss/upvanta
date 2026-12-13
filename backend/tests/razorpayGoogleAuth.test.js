@@ -1001,5 +1001,39 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
         else process.env.CLOUDINARY_API_SECRET = prevCloudSecret;
       }
     });
+
+    test('Root GET / and /api/health respond with 200 JSON in split backend-only deploy (no Cannot GET /)', async () => {
+      const healthRes = await request(app).get('/api/health');
+      assert.strictEqual(healthRes.status, 200);
+      assert.strictEqual(healthRes.body.status, 'ok');
+      assert.strictEqual(healthRes.body.service, 'UPVANTA Backend API');
+
+      // Simulate Render backend-only root directory where ../frontend/dist does not exist
+      const fs = require('fs');
+      const serverPath = require.resolve('../server');
+      const origExistsSync = fs.existsSync;
+      const origCached = require.cache[serverPath];
+      fs.existsSync = (p) => {
+        if (String(p).replace(/\\/g, '/').endsWith('/frontend/dist')) {
+          return false;
+        }
+        return origExistsSync(p);
+      };
+      let splitApp;
+      try {
+        delete require.cache[serverPath];
+        splitApp = require('../server');
+      } finally {
+        fs.existsSync = origExistsSync;
+        if (origCached) require.cache[serverPath] = origCached;
+      }
+
+      const rootRes = await request(splitApp).get('/');
+      assert.strictEqual(rootRes.status, 200);
+      assert.strictEqual(rootRes.body.success, true);
+      assert.strictEqual(rootRes.body.service, 'UPVANTA Backend API');
+      assert.strictEqual(rootRes.body.status, 'running');
+      assert.strictEqual(rootRes.body.healthEndpoint, '/api/health');
+    });
   });
 });
