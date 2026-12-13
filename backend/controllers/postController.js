@@ -61,17 +61,39 @@ exports.uploadPostMedia = async (req, res) => {
     const hash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 24);
     const ext = path.extname(fileName) || (mimetype.split('/')[1] ? `.${mimetype.split('/')[1]}` : isVideo ? '.mp4' : '.png');
 
-    if (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET) {
-      const result = isVideo ? await uploadVideo(dataUri) : await uploadImage(dataUri);
-      if (result && result.url && !result.isSimulated) {
-        return res.status(201).json({
-          success: true,
-          url: result.url,
-          mediaType: isVideo ? 'VIDEO' : 'IMAGE',
-          bytes: buffer.length,
-          hash
-        });
+    const isProd = process.env.NODE_ENV === 'production';
+    const cloudinary = require('../services/cloudinaryService');
+
+    if (cloudinary.isConfigured()) {
+      try {
+        const result = isVideo ? await uploadVideo(dataUri) : await uploadImage(dataUri);
+        if (result && result.url && !result.isSimulated) {
+          return res.status(201).json({
+            success: true,
+            url: result.url,
+            mediaType: isVideo ? 'VIDEO' : 'IMAGE',
+            bytes: buffer.length,
+            hash
+          });
+        }
+      } catch (cloudErr) {
+        if (isProd) {
+          return res.status(502).json({
+            success: false,
+            code: 'MEDIA_STORAGE_ERROR',
+            message: 'Persistent cloud media upload failed. Please try again shortly.'
+          });
+        }
+        throw cloudErr;
       }
+    }
+
+    if (isProd) {
+      return res.status(503).json({
+        success: false,
+        code: 'MEDIA_STORAGE_UNCONFIGURED',
+        message: 'Persistent Cloudinary media storage is required in production.'
+      });
     }
 
     if (!fs.existsSync(PUBLIC_SPACE_UPLOADS_DIR)) {

@@ -28,6 +28,7 @@ const WebhookEvent = require('../models/WebhookEvent');
 const { getTestDeliveryInbox, clearTestDeliveryInbox, setResendClientForTest, setEmailTransporterForTest, sendOTP, isEmailProviderConfigured } = require('../services/deliveryService');
 const { setRazorpayClientForTest, generateTestSignature } = require('../services/razorpayService');
 const { setGoogleVerifierForTest, signOAuthState, issueOneTimeExchangeCode, isGoogleOAuthConfigured, getGoogleCallbackUrl } = require('../services/googleAuthService');
+const { setCloudinaryClientForTest } = require('../services/cloudinaryService');
 
 const FIREFOX_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:124.0) Gecko/20100101 Firefox/124.0';
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -47,6 +48,7 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
     setGoogleVerifierForTest(null);
     setResendClientForTest(null);
     setEmailTransporterForTest(null);
+    setCloudinaryClientForTest(null);
   });
 
   after(() => {
@@ -54,6 +56,7 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
     setGoogleVerifierForTest(null);
     setResendClientForTest(null);
     setEmailTransporterForTest(null);
+    setCloudinaryClientForTest(null);
   });
 
   async function registerFirefoxUser(name, email, password = 'Password123') {
@@ -845,6 +848,157 @@ describe('UPVANTA Real Razorpay & Continue with Google Suite', () => {
         assert.match(resetEmails[1].subject, /Temporary Recovery Password/i);
       } finally {
         process.env.RESEND_API_KEY = prevKey;
+      }
+    });
+  });
+
+  describe('4. Production Readiness (Validation & Persistent Cloudinary Media)', () => {
+    test('validateProductionEnvironment enforces MongoDB, JWT, Razorpay Key ID/Secret, and Webhook Secret', () => {
+      const snapshot = {
+        NODE_ENV: process.env.NODE_ENV,
+        MONGODB_URI: process.env.MONGODB_URI,
+        JWT_SECRET: process.env.JWT_SECRET,
+        RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID,
+        RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET,
+        RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET,
+        CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME,
+        CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY,
+        CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET
+      };
+
+      const origErr = console.error;
+      const origWarn = console.warn;
+      console.error = () => {};
+      console.warn = () => {};
+
+      try {
+        process.env.NODE_ENV = 'production';
+        process.env.MONGODB_URI = 'mongodb+srv://<username>:<password>@cluster.mongodb.net/upvanta';
+        process.env.JWT_SECRET = 'your_jwt_secret_key_here';
+        process.env.RAZORPAY_KEY_ID = 'rzp_test_your_key_id';
+        process.env.RAZORPAY_KEY_SECRET = 'your_razorpay_key_secret';
+        process.env.RAZORPAY_WEBHOOK_SECRET = 'your_razorpay_webhook_secret';
+
+        const invalidResult = app.validateProductionEnvironment({ exitOnError: false });
+        assert.strictEqual(invalidResult.valid, false);
+        assert.ok(invalidResult.missingOrPlaceholder.includes('MONGODB_URI'));
+        assert.ok(invalidResult.missingOrPlaceholder.includes('JWT_SECRET (>= 16 chars)'));
+        assert.ok(invalidResult.missingOrPlaceholder.includes('RAZORPAY_KEY_ID'));
+        assert.ok(invalidResult.missingOrPlaceholder.includes('RAZORPAY_KEY_SECRET'));
+        assert.ok(invalidResult.missingOrPlaceholder.includes('RAZORPAY_WEBHOOK_SECRET'));
+
+        process.env.MONGODB_URI = 'mongodb+srv://produser:prodpass@cluster0.mongodb.net/upvanta';
+        process.env.JWT_SECRET = 'super_secure_production_jwt_secret_2026';
+        process.env.RAZORPAY_KEY_ID = 'rzp_live_1234567890abcdef';
+        process.env.RAZORPAY_KEY_SECRET = 'real_razorpay_prod_secret_987654';
+        process.env.RAZORPAY_WEBHOOK_SECRET = 'real_razorpay_webhook_secret_987654';
+
+        const validResult = app.validateProductionEnvironment({ exitOnError: false });
+        assert.strictEqual(validResult.valid, true);
+        assert.strictEqual(validResult.missingOrPlaceholder.length, 0);
+      } finally {
+        console.error = origErr;
+        console.warn = origWarn;
+        for (const [k, v] of Object.entries(snapshot)) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+      }
+    });
+
+    test('Production Public Space upload uses persistent Cloudinary SDK and refuses ephemeral local disk fallback', async () => {
+      const { token } = await registerFirefoxUser('Cloud Prod User', 'cloud.prod@example.com');
+      const samplePngDataUri = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+      const prevEnv = process.env.NODE_ENV;
+      const prevCloudName = process.env.CLOUDINARY_CLOUD_NAME;
+      const prevCloudKey = process.env.CLOUDINARY_API_KEY;
+      const prevCloudSecret = process.env.CLOUDINARY_API_SECRET;
+
+      try {
+        process.env.NODE_ENV = 'production';
+        delete process.env.CLOUDINARY_CLOUD_NAME;
+        delete process.env.CLOUDINARY_API_KEY;
+        delete process.env.CLOUDINARY_API_SECRET;
+
+        // 1. Without Cloudinary in production: must fail cleanly (503) instead of writing to ephemeral disk
+        const unconfiguredUpload = await request(app)
+          .post('/api/public-space/media/upload')
+          .set('Authorization', `Bearer ${token}`)
+          .set('User-Agent', FIREFOX_UA)
+          .send({
+            fileName: 'avatar.png',
+            mediaType: 'IMAGE',
+            dataUri: samplePngDataUri
+          });
+        assert.strictEqual(unconfiguredUpload.status, 503);
+        assert.strictEqual(unconfiguredUpload.body.code, 'MEDIA_STORAGE_UNCONFIGURED');
+
+        // 2. With Cloudinary client configured: returns persistent HTTPS Cloudinary URL
+        setCloudinaryClientForTest({
+          uploader: {
+            upload: async () => ({
+              secure_url: 'https://res.cloudinary.com/upvanta-prod/image/upload/v1/vylo/public_space/images/prod1.png',
+              public_id: 'vylo/public_space/images/prod1',
+              format: 'png',
+              width: 1,
+              height: 1,
+              bytes: 68
+            })
+          }
+        });
+
+        const okUpload = await request(app)
+          .post('/api/public-space/media/upload')
+          .set('Authorization', `Bearer ${token}`)
+          .set('User-Agent', FIREFOX_UA)
+          .send({
+            fileName: 'avatar.png',
+            mediaType: 'IMAGE',
+            dataUri: samplePngDataUri
+          });
+        assert.strictEqual(okUpload.status, 201);
+        assert.strictEqual(okUpload.body.success, true);
+        assert.strictEqual(
+          okUpload.body.url,
+          'https://res.cloudinary.com/upvanta-prod/image/upload/v1/vylo/public_space/images/prod1.png'
+        );
+
+        // 3. Cloudinary outage in production returns 502 MEDIA_STORAGE_ERROR (never falls back to ephemeral local disk)
+        setCloudinaryClientForTest({
+          uploader: {
+            upload: async () => {
+              throw new Error('Cloudinary upstream timeout');
+            }
+          }
+        });
+        const origErr = console.error;
+        console.error = () => {};
+        let errUpload;
+        try {
+          errUpload = await request(app)
+            .post('/api/public-space/media/upload')
+            .set('Authorization', `Bearer ${token}`)
+            .set('User-Agent', FIREFOX_UA)
+            .send({
+              fileName: 'avatar.png',
+              mediaType: 'IMAGE',
+              dataUri: samplePngDataUri
+            });
+        } finally {
+          console.error = origErr;
+        }
+        assert.strictEqual(errUpload.status, 502);
+        assert.strictEqual(errUpload.body.code, 'MEDIA_STORAGE_ERROR');
+      } finally {
+        setCloudinaryClientForTest(null);
+        process.env.NODE_ENV = prevEnv;
+        if (prevCloudName === undefined) delete process.env.CLOUDINARY_CLOUD_NAME;
+        else process.env.CLOUDINARY_CLOUD_NAME = prevCloudName;
+        if (prevCloudKey === undefined) delete process.env.CLOUDINARY_API_KEY;
+        else process.env.CLOUDINARY_API_KEY = prevCloudKey;
+        if (prevCloudSecret === undefined) delete process.env.CLOUDINARY_API_SECRET;
+        else process.env.CLOUDINARY_API_SECRET = prevCloudSecret;
       }
     });
   });

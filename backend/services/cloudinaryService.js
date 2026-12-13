@@ -7,33 +7,69 @@ const crypto = require('crypto');
  * Credentials are read strictly from process.env and never exposed in logs or errors.
  */
 
-const CLOUDINARY_CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME;
-const CLOUDINARY_API_KEY = process.env.CLOUDINARY_API_KEY;
-const CLOUDINARY_API_SECRET = process.env.CLOUDINARY_API_SECRET;
+const PLACEHOLDER_REGEX = /^(your_|replace_|<.*>$)/i;
 
-const isConfigured = Boolean(
-  CLOUDINARY_CLOUD_NAME &&
-  CLOUDINARY_API_KEY &&
-  CLOUDINARY_API_SECRET &&
-  !CLOUDINARY_CLOUD_NAME.includes('your_')
-);
+let customCloudinaryClientForTest = null;
+let cachedConfigSignature = '';
+let cachedCloudinaryClient = null;
 
-let cloudinaryClient = null;
+function getCloudinaryConfig() {
+  const cloudName = String(process.env.CLOUDINARY_CLOUD_NAME || '').trim();
+  const apiKey = String(process.env.CLOUDINARY_API_KEY || '').trim();
+  const apiSecret = String(process.env.CLOUDINARY_API_SECRET || '').trim();
 
-if (isConfigured) {
+  const isValid = Boolean(
+    cloudName &&
+    apiKey &&
+    apiSecret &&
+    !PLACEHOLDER_REGEX.test(cloudName) &&
+    !PLACEHOLDER_REGEX.test(apiKey) &&
+    !PLACEHOLDER_REGEX.test(apiSecret) &&
+    !cloudName.includes('your_')
+  );
+
+  return { isValid, cloudName, apiKey, apiSecret };
+}
+
+function getCloudinaryClient() {
+  if (customCloudinaryClientForTest) {
+    return customCloudinaryClientForTest;
+  }
+
+  const cfg = getCloudinaryConfig();
+  if (!cfg.isValid) {
+    return null;
+  }
+
+  const sig = `${cfg.cloudName}:${cfg.apiKey}:${cfg.apiSecret}`;
+  if (cachedCloudinaryClient && cachedConfigSignature === sig) {
+    return cachedCloudinaryClient;
+  }
+
   try {
     const cloudinary = require('cloudinary').v2;
     cloudinary.config({
-      cloud_name: CLOUDINARY_CLOUD_NAME,
-      api_key: CLOUDINARY_API_KEY,
-      api_secret: CLOUDINARY_API_SECRET,
+      cloud_name: cfg.cloudName,
+      api_key: cfg.apiKey,
+      api_secret: cfg.apiSecret,
       secure: true
     });
-    cloudinaryClient = cloudinary;
+    cachedCloudinaryClient = cloudinary;
+    cachedConfigSignature = sig;
+    return cachedCloudinaryClient;
   } catch (err) {
-    // Graceful fallback if cloudinary npm module is not installed
-    cloudinaryClient = null;
+    console.error('[CLOUDINARY SERVICE] Failed to initialize Cloudinary SDK:', err.message);
+    return null;
   }
+}
+
+function setCloudinaryClientForTest(client) {
+  customCloudinaryClientForTest = client || null;
+}
+
+function isCloudinaryConfigured() {
+  if (customCloudinaryClientForTest) return true;
+  return Boolean(getCloudinaryClient());
 }
 
 /**
@@ -43,10 +79,12 @@ if (isConfigured) {
  */
 async function uploadImage(fileSource, options = {}) {
   const folder = options.folder || 'vylo/public_space/images';
+  const cfg = getCloudinaryConfig();
+  const client = getCloudinaryClient();
 
-  if (cloudinaryClient && isConfigured) {
+  if (client) {
     try {
-      const result = await cloudinaryClient.uploader.upload(fileSource, {
+      const result = await client.uploader.upload(fileSource, {
         folder,
         resource_type: 'image',
         allowed_formats: ['jpg', 'png', 'webp', 'gif'],
@@ -70,11 +108,15 @@ async function uploadImage(fileSource, options = {}) {
     }
   }
 
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Persistent Cloudinary storage is required in production. Configure CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.');
+  }
+
   // Safe local/simulated fallback for testing and development environments
   const mockId = `mock_img_${crypto.randomBytes(8).toString('hex')}`;
   return {
     success: true,
-    url: `https://res.cloudinary.com/${CLOUDINARY_CLOUD_NAME || 'vylo-demo'}/image/upload/v1/${folder}/${mockId}.webp`,
+    url: `https://res.cloudinary.com/${cfg.cloudName || 'vylo-demo'}/image/upload/v1/${folder}/${mockId}.webp`,
     publicId: `${folder}/${mockId}`,
     format: 'webp',
     width: 1200,
@@ -91,10 +133,12 @@ async function uploadImage(fileSource, options = {}) {
  */
 async function uploadVideo(fileSource, options = {}) {
   const folder = options.folder || 'vylo/public_space/videos';
+  const cfg = getCloudinaryConfig();
+  const client = getCloudinaryClient();
 
-  if (cloudinaryClient && isConfigured) {
+  if (client) {
     try {
-      const result = await cloudinaryClient.uploader.upload(fileSource, {
+      const result = await client.uploader.upload(fileSource, {
         folder,
         resource_type: 'video',
         allowed_formats: ['mp4', 'webm'],
@@ -116,11 +160,15 @@ async function uploadVideo(fileSource, options = {}) {
     }
   }
 
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Persistent Cloudinary storage is required in production. Configure CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.');
+  }
+
   // Safe local/simulated fallback
   const mockId = `mock_vid_${crypto.randomBytes(8).toString('hex')}`;
   return {
     success: true,
-    url: `https://res.cloudinary.com/${CLOUDINARY_CLOUD_NAME || 'vylo-demo'}/video/upload/v1/${folder}/${mockId}.mp4`,
+    url: `https://res.cloudinary.com/${cfg.cloudName || 'vylo-demo'}/video/upload/v1/${folder}/${mockId}.mp4`,
     publicId: `${folder}/${mockId}`,
     format: 'mp4',
     duration: 32.5,
@@ -171,9 +219,10 @@ async function deleteMedia(publicId, resourceType = 'image') {
 
   deletedMediaLog.push({ publicId, resourceType, deletedAt: new Date() });
 
-  if (cloudinaryClient && isConfigured) {
+  const client = getCloudinaryClient();
+  if (client) {
     try {
-      const result = await cloudinaryClient.uploader.destroy(publicId, {
+      const result = await client.uploader.destroy(publicId, {
         resource_type: resourceType
       });
       return { success: result.result === 'ok' };
@@ -191,8 +240,9 @@ module.exports = {
   uploadVideo,
   deleteMedia,
   extractCloudinaryPublicId,
+  setCloudinaryClientForTest,
   getDeletedMediaLog: () => [...deletedMediaLog],
   clearDeletedMediaLog: () => { deletedMediaLog = []; },
   setSimulateFailure: (val) => { simulateFailure = Boolean(val); },
-  isConfigured: () => isConfigured
+  isConfigured: isCloudinaryConfigured
 };
