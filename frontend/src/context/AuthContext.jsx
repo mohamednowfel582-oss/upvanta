@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { authAPI } from '../services/api';
+import { authAPI, buildApiUrl } from '../services/api';
 import { useNavigate } from '../Router';
 
 const AuthContext = createContext(null);
@@ -105,7 +105,7 @@ export const AuthProvider = ({ children }) => {
       }
       if (activeToken && !skipServerCall) {
         try {
-          await fetch('/api/auth/logout', {
+          await fetch(buildApiUrl('/auth/logout'), {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',

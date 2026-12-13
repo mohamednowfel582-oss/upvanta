@@ -119,37 +119,86 @@ app.use((err, req, res, next) => {
   });
 });
 
-function validateProductionEnvironment() {
-  if (process.env.NODE_ENV !== 'production') return;
+function validateProductionEnvironment({ exitOnError = true } = {}) {
+  if (process.env.NODE_ENV !== 'production') {
+    return { valid: true, missingOrPlaceholder: [], warnings: [] };
+  }
+
+  const isPlaceholder = (val, extraDefaults = []) => {
+    const clean = String(val || '').trim();
+    if (!clean) return true;
+    if (/^(your_|replace_|<.*>$)/i.test(clean)) return true;
+    if (/your_(jwt_secret|razorpay|google|resend|cloud|api)/i.test(clean)) return true;
+    return extraDefaults.includes(clean);
+  };
 
   const missingOrPlaceholder = [];
-  const mongoUri = process.env.MONGODB_URI || '';
-  if (!mongoUri || mongoUri.includes('<username>') || mongoUri.includes('<password>')) {
+
+  const mongoUri = String(process.env.MONGODB_URI || '').trim();
+  if (
+    !mongoUri ||
+    mongoUri.includes('<username>') ||
+    mongoUri.includes('<password>') ||
+    (!mongoUri.startsWith('mongodb://') && !mongoUri.startsWith('mongodb+srv://'))
+  ) {
     missingOrPlaceholder.push('MONGODB_URI');
   }
 
-  const jwtSecret = process.env.JWT_SECRET || '';
-  if (!jwtSecret || jwtSecret.length < 16 || jwtSecret.includes('your_jwt_secret')) {
+  const jwtSecret = String(process.env.JWT_SECRET || '').trim();
+  if (
+    isPlaceholder(jwtSecret, ['vylo_development_jwt_secret_secure_key_2026']) ||
+    jwtSecret.length < 16
+  ) {
     missingOrPlaceholder.push('JWT_SECRET (>= 16 chars)');
   }
 
-  const rzpSecret = process.env.RAZORPAY_KEY_SECRET || '';
-  if (!rzpSecret || rzpSecret.includes('your_razorpay_key_secret')) {
+  const rzpKeyId = String(process.env.RAZORPAY_KEY_ID || '').trim();
+  if (
+    isPlaceholder(rzpKeyId, ['rzp_test_vylo_key_2026', 'rzp_test_your_key_id']) ||
+    (!rzpKeyId.startsWith('rzp_test_') && !rzpKeyId.startsWith('rzp_live_'))
+  ) {
+    missingOrPlaceholder.push('RAZORPAY_KEY_ID');
+  }
+
+  const rzpSecret = String(process.env.RAZORPAY_KEY_SECRET || '').trim();
+  if (isPlaceholder(rzpSecret, ['vylo_rzp_mock_secret_key_2026', 'your_razorpay_key_secret'])) {
     missingOrPlaceholder.push('RAZORPAY_KEY_SECRET');
   }
 
-  if (missingOrPlaceholder.length > 0) {
-    console.error(`[UPVANTA STARTUP FATAL] Missing or placeholder production environment variables: ${missingOrPlaceholder.join(', ')}`);
-    process.exit(1);
+  const rzpWebhookSecret = String(process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+  if (isPlaceholder(rzpWebhookSecret, ['your_razorpay_webhook_secret'])) {
+    missingOrPlaceholder.push('RAZORPAY_WEBHOOK_SECRET');
   }
 
+  if (missingOrPlaceholder.length > 0) {
+    const errMsg = `[UPVANTA STARTUP FATAL] Missing or placeholder production environment variables: ${missingOrPlaceholder.join(', ')}`;
+    console.error(errMsg);
+    if (exitOnError) {
+      process.exit(1);
+    }
+    return { valid: false, missingOrPlaceholder, warnings: [] };
+  }
+
+  const warnings = [];
   const { isEmailProviderConfigured } = require('./services/deliveryService');
   if (!isEmailProviderConfigured()) {
-    console.warn('[UPVANTA STARTUP ADVISORY] No email provider (RESEND_API_KEY, SMTP credentials, or EMAIL_WEBHOOK_URL) is configured; real OTP/invoice emails will not be delivered.');
+    const warn = '[UPVANTA STARTUP ADVISORY] No email provider (RESEND_API_KEY, SMTP credentials, or EMAIL_WEBHOOK_URL) is configured; real OTP/invoice emails will not be delivered.';
+    console.warn(warn);
+    warnings.push(warn);
+  }
+  const cloudinaryService = require('./services/cloudinaryService');
+  if (!cloudinaryService.isConfigured()) {
+    const warn = '[UPVANTA STARTUP ADVISORY] Cloudinary credentials (CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET) are incomplete; persistent media uploads will reject in production.';
+    console.warn(warn);
+    warnings.push(warn);
   }
   if (!process.env.CORS_ORIGIN && !process.env.FRONTEND_URL) {
-    console.warn('[UPVANTA STARTUP ADVISORY] CORS_ORIGIN/FRONTEND_URL is unset; only same-origin frontend deployments will pass browser CORS checks.');
+    const warn = '[UPVANTA STARTUP ADVISORY] CORS_ORIGIN/FRONTEND_URL is unset; only same-origin frontend deployments will pass browser CORS checks.';
+    console.warn(warn);
+    warnings.push(warn);
   }
+
+  return { valid: true, missingOrPlaceholder: [], warnings };
 }
 
 // MongoDB Connection & Graceful Startup
@@ -222,5 +271,7 @@ async function startServer() {
 }
 
 startServer();
+
+app.validateProductionEnvironment = validateProductionEnvironment;
 
 module.exports = app;
